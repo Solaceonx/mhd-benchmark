@@ -6,6 +6,7 @@ Reads what the other scripts wrote (no new measurement here): the run counts (bu
 analysis (progress/media/analysis/decay_k11.json, manuscript_decay.py), the order x solver study
 (work_precision.table), the driven-turbulence summary (turb_results/summary.csv, sherlock_turb/summarize.py) and the
 nested-grid analysis (progress/media/nested/nested.json, nested_figures.py). Run those first when their data change.
+The sensitivity checks also reuse the saved work--precision curves and the decay spectra with alternate references.
 Macro names are letters only (LaTeX); each line carries a comment saying where the number comes from.
 """
 import csv
@@ -17,6 +18,7 @@ import statistics
 import numpy as np
 import sys
 from collections import Counter
+from itertools import combinations
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -25,6 +27,7 @@ import sweep_data as sd  # noqa: E402
 ROOT = sd.ROOT
 OUT = ROOT/"manuscript"/"numbers.tex"
 M = []          # (name, value, comment)
+DECAY_HLL = ("athenak_matched", "athenapp_matched", "athenapk_matched", "pluto_ct_matched", "pluto_glm_matched", "enzo_dedner")
 
 
 def pc_label(m):
@@ -68,8 +71,10 @@ def counts():
 
 
 def decay():
+    from manuscript_decay import MAIN
+
     J = json.loads((sd.SITE/"media"/"analysis"/"decay_k11.json").read_text());S = J["setups"]
-    main = [m for m in S if m not in sd.RAMSES2_F32 and m not in sd.FOFC]      # as manuscript_decay.MAIN
+    main = MAIN
     put("decayRef", J["reference_label"], "the reference: least diffusive finished 512^3 set-up");put("decayFinished", str(J["spread"]["finished_512"]), "set-ups finished at 512^3")
     fam = {S[m]["family"] for m in main if S[m].get("ek_ratio") is not None}
     put("decayFinishedCodes", {9: "nine", 10: "ten", 8: "eight", 11: "eleven", 12: "twelve", 13: "thirteen"}.get(len(fam), str(len(fam))), "codes among them")
@@ -97,8 +102,9 @@ def decay():
                       ("chi_k100_window", "Chi"), ("ps_k100", "Ps"), ("pd_k100", "Pd")):
             if e.get(f) is not None:put(f"decay{nm}{short}", g(e[f], 3 if f == "ek_ratio" else 2), f"{key}: {f}")
         if e.get("re_rel"):put(f"decayPm{short}", g(e["rm_rel"]/e["re_rel"]), f"{key}: relative magnetic Prandtl number, <J^2> over <2 Omega + 4/3 Delta>, both relative")
-    # AthenaPK with its first-order flux correction (sweep_data.FOFC): its own rows, outside the reference pool and the ranges
-    for key, short in (("athenapk_best_fofc", "FofcBest"), ("athenapk_matched_fofc", "FofcMatched")):
+    # The follow-up flux-corrected setups have their own rows.
+    for key, short in (("athenapk_best_fofc", "FofcBest"), ("athenapk_matched_fofc", "FofcMatched"),
+                       ("athenak_best_fofc", "AthenaKFofc")):
         e = S.get(key, {})
         for f, nm in (("re_rel", "Re"), ("rm_rel", "Rm"), ("esb_u", "ESBu"), ("esb_b", "ESBb"), ("ek_ratio", "EK"), ("em_ratio", "EM"),
                       ("chi_k100_window", "Chi"), ("ps_k100", "Ps"), ("pd_k100", "Pd")):
@@ -109,8 +115,7 @@ def decay():
     for f, nm in (("esb_u", "ESBu"), ("esb_b", "ESBb")):
         v = [S[m][f] for m in fin];put(f"decay{nm}Min", g(min(v)));put(f"decay{nm}Max", g(max(v)), f"{f} over {len(v)} set-ups at 256^3")
     # By Riemann solver: the two-wave (HLL/HLLE) set-ups, the HLLD set-ups other than the reference's scheme, and RAMSES
-    groups = (("HLL", ("athenak_matched", "athenapp_matched", "athenapk_matched", "pluto_ct_matched", "pluto_glm_matched", "enzo_dedner")),
-              ("HLLD", ("cholla_plmc", "enzo_ct", "castro_ppm")))
+    groups = (("HLL", DECAY_HLL), ("HLLD", ("cholla_plmc", "enzo_ct", "castro_ppm")))
     for nm, ms in groups:
         ms = [m for m in ms if m in S and "ps_k100" in S[m]]
         for f, q in (("ps_k100", "Ps"), ("pd_k100", "Pd"), ("chi_k100_window", "Chi")):
@@ -144,6 +149,40 @@ def decay():
     c = S["ramses2_uct"].get("cost_h_512");c32 = S["ramses2f32_uct"].get("cost_h_512")
     put("decayCostUCT", g(c, 2), "H100 hours to t = 0.2 at 512^3, RAMSES II UCT-HLLD fp64");put("decayCostUCTfp", g(c32, 2), "the same in fp32")
     put("decayCostEnzoCT", g(S["enzo_ct"]["cost_h_512"], 1), "Enzo CT, 128-core node hours")
+
+
+def decay_reference_sensitivity():
+    """Recompute the decay measures with the classic RAMSES and AthenaPK FOFC references."""
+    import manuscript_decay as md
+
+    others = ("ramses_best", "athenapk_best_fofc")
+    results = md.analyse_references(alternatives=others)
+    alternatives = [results[m]["setups"] for m in others]
+    setups_by_reference = [r["setups"] for r in results.values()]
+
+    def ranking(setups, metric):
+        return sorted((m for m, row in setups.items() if metric in row), key=lambda m: (-setups[m][metric], m))
+
+    largest_shift = 0
+    shared_prefix = []
+    for metric in ("ek_ratio", "em_ratio", "re_rel", "rm_rel"):
+        rankings = [ranking(s, metric) for s in setups_by_reference]
+        for a, b in combinations(rankings, 2):
+            position = {m: i for i, m in enumerate(a)}
+            largest_shift = max(largest_shift, max(abs(i - position[m]) for i, m in enumerate(b)))
+            if metric in ("re_rel", "rm_rel"):
+                shared_prefix.append(next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), len(a)))
+
+    put("decayAltSetups", len(ranking(setups_by_reference[0], "re_rel")), "setups with usable 512^3 decay runs")
+    put("decayAltTop", min(shared_prefix), "unchanged leading effective Reynolds ranks under both alternate references")
+    put("decayAltRankShift", largest_shift, "largest displacement in the energy or effective Reynolds rankings")
+    bandwidth_shift = max(abs(b[m][q] - row[q]) for a, b in combinations(setups_by_reference, 2)
+                          for m, row in a.items() for q in ("esb_u", "esb_b") if q in row)
+    put("decayAltESBPercent", g(100*bandwidth_shift, 1), "largest change of spectral bandwidth in percentage points of Nyquist")
+    for q, name in (("ps_k100", "Sol"), ("pd_k100", "Dil")):
+        values = [alt[m][q] for m in DECAY_HLL for alt in alternatives]
+        put(f"decayAlt{name}Min", g(min(values)), "smallest two-wave power ratio under either alternate reference")
+        put(f"decayAlt{name}Max", g(max(values)), "largest two-wave power ratio under either alternate reference")
 
 
 def factorial():
@@ -483,6 +522,76 @@ SCORE = (("Abel et al.\\ kernels (Julia, H100)", (("glm", "GLM, LLF"), ("glm_hll
                                     ("phantom_sph", "Phantom SPMHD"), ("mhdale_ale", "MHD-ALE"))))
 
 
+def cost_target_sensitivity():
+    """Compare complete coverage on fixed panels at four times and one quarter of each published tolerance."""
+    import build_benchmark as bb
+    import work_precision as wp
+
+    rows = json.loads(bb.DATA.read_text())
+    tests, _, _ = bb.setups(rows)
+    tests = [t for t in tests if t != "current_sheet"]
+    labels = {m: label for _, entries in SCORE for m, label in entries if not m.startswith("nyx_")}
+    common = [t for t in tests if all(m in rows[t]["methods"] for m in labels)]
+    waves = dict(bb.JOBS)["Smooth waves"]
+    factors = (4, 1, 0.25)
+    costs = {f: {t: {} for t in tests} for f in factors}
+    for t in tests:
+        for m, curve in rows[t]["methods"].items():
+            points = [dict(N=n, error=error, cost=cost) for n, error, cost in curve["points"]]
+            for f in factors:
+                hit = wp.at_error({"points": points}, f * rows[t]["eps"])
+                if hit is not None:
+                    costs[f][t][m] = hit[1]
+    wave_cohort = [m for m in labels if all(m in costs[0.25][t] for t in waves)]
+
+    def rank(panel, cohort, f):
+        by_test = costs[f]
+        if any(not by_test[t] for t in panel):
+            return []
+        fastest = {t: min(by_test[t].values()) for t in panel}
+        return sorted((statistics.median(by_test[t][m] / fastest[t] for t in panel), m)
+                      for m in cohort if all(m in by_test[t] for t in panel))
+
+    put("costCommonTests", len(common), "tests with a usable cost curve for every MHD scorecard setup")
+    put("costCommonSetups", len(labels), "MHD setups from the scorecard (excludes hydrodynamics-only Nyx)")
+    put("costTightUnreached", sum(not costs[0.25][t] for t in common), "shared tests nobody reaches at one quarter of the baseline tolerance")
+    put("costWaveSetups", len(wave_cohort), "scorecard setups that reach the tightest target on all three smooth waves")
+
+    short_labels = labels | {
+        "glm": "GLM LLF",
+        "ramses2f32_uct": "RAMSES II fp32",
+        "ramses2_uct": "RAMSES II fp64",
+        "cholla_ppmc": "Cholla PPMC",
+        "athenapk_best": "AthenaPK PPM",
+        "athenapp_best": "Athena++ PPM",
+    }
+    out = [
+        r"\begin{deluxetable*}{llccc}",
+        r"\tabletypesize{\footnotesize}",
+        r"\tablecaption{Time to accuracy at three target errors on two fixed test panels.\label{tab:target-sensitivity}}",
+        r"\tablehead{\colhead{Tests} & \colhead{Result} & \colhead{Looser ($4\epsilon_\star$)} & "
+        r"\colhead{Original ($\epsilon_\star$)} & \colhead{Tighter ($\epsilon_\star/4$)}}",
+        r"\startdata",
+    ]
+    for panel, cohort, title in ((common, labels, f"{len(common)} shared tests"), (waves, wave_cohort, "Three smooth waves")):
+        ranks = [rank(panel, cohort, f) for f in factors]
+        cells = [f"{len(entries)}/{len(cohort)}" for entries in ranks]
+        out.append(" & ".join([title, "Full coverage", *cells]) + r" \\")
+        for i in range(3):
+            cells = [f"{short_labels[entries[i][1]]} ({entries[i][0]:.2f})" if i < len(entries) else "--" for entries in ranks]
+            out.append(" & ".join(["", f"Rank {i + 1}", *cells]) + r" \\")
+    out += [
+        r"\enddata",
+        r"\tablecomments{Each entry in parentheses is the median cost relative to the least cost on each test at that target. "
+        r"The least cost can come from any setup that reaches the target on that test. A target already met at the coarsest sampled grid "
+        r"is charged that grid's cost, an upper bound. A setup is ranked only if it reaches the target on every test in its "
+        r"panel. The smooth-wave panel uses the same setups at all three targets. Both RAMSES II variants use UCT-HLLD. "
+        r"GLM LLF denotes the kernel of Abel et al.}",
+        r"\end{deluxetable*}",
+    ]
+    (ROOT/"manuscript"/"tables"/"cost_sensitivity.tex").write_text("\n".join(out) + "\n")
+
+
 def equal_steps():
     """Per set-up: the median, over tests and grids, of its steps over AthenaK PLM/HLLE/RK2's on the same test and grid;
     and its time to accuracy if it had taken AthenaK's steps (the cost model with AthenaK's step count at each grid; the
@@ -604,6 +713,98 @@ def fofc():
     put("fofcBestTime", g(a["solve_seconds"]/b["solve_seconds"], 1), "PPM/HLLD over PLM/HLLE, both with FOFC, 512^3 seed 42: solver time")
 
 
+def athenak_fofc_results():
+    """Check the AthenaK flux-correction runs and quote the largest saved energy drift."""
+    import tomllib
+    from manuscript_decay import athenak_fofc_path
+
+    worst = 0.0
+    worst_at_512 = 0.0
+    def drift(run):
+        meta = tomllib.loads((run/"run.toml").read_text())
+        with (run/"diagnostics.csv").open() as stream:
+            frames = list(csv.DictReader(stream))
+        if (meta["status"] != "complete" or len(frames) != 11 or any(r["finite"] != "true" for r in frames)
+                or not np.allclose([float(r["time"]) for r in frames], np.linspace(0, 0.2, 11), atol=2e-8, rtol=0)):
+            raise ValueError(f"Incomplete AthenaK follow-up record: {run}")
+        energies = np.array([float(r["energy"]) for r in frames])
+        if not np.isfinite(energies).all() or energies[0] <= 0:
+            raise ValueError(f"Invalid AthenaK follow-up energy: {run}")
+        return float(np.max(np.abs(energies/energies[0] - 1)))
+
+    for n in (64, 128, 256, 512):
+        value = max(drift(athenak_fofc_path(n, seed)) for seed in (42, 43))
+        worst = max(worst, value)
+        if n == 512: worst_at_512 = value
+
+    def scientific(value):
+        mantissa, exponent = f"{value:.2e}".split("e")
+        return rf"{mantissa}\times 10^{{{int(exponent)}}}"
+
+    put("athenaKFofcDrift", scientific(worst), "AthenaK FOFC: largest |E/E(0)-1| across both seeds, 64^3 through 512^3")
+    put("athenaKFofcLargeDrift", scientific(worst_at_512), "AthenaK FOFC: largest |E/E(0)-1| at 512^3")
+    root = ROOT/"newcodes_results/mhd-results-saturated-decay/53913807"
+    summary = json.loads((root/"drive-summary.json").read_text())
+    if not summary["plateau"]:
+        raise ValueError("The common saturated initial state has not passed the driving check")
+    put("athenaKSaturatedMach", g(summary["selected_rms_mach"], 2), "rms Mach number of the shared driven checkpoint")
+    for case, label in (("athenak-best", "Off"), ("athenak-best_fofc", "On")):
+        run = root/case/"data"/f"{case.replace('-', '_')}_r1"
+        put("athenaKSaturatedDrift"+label, scientific(drift(run)), f"Saturated-start AthenaK FOFC {label.lower()}: largest |E/E(0)-1|")
+
+
+def refinement_loop_results():
+    root = ROOT/"newcodes_results/mhd-results-refinement-loop/local-2026-11-28"
+    cases = {n: json.loads((root/f"N{n}/summary.json").read_text()) for n in (64,128)}
+    cost = json.loads((root/"cost-summary.json").read_text())
+    base, adaptive = (next(x for x in cases[128] if x["adaptive"] == a and x["base_grid"] == 128) for a in (False,True))
+    divergence = max(x["peak_face_divergence"] for rows in cases.values() for x in rows if x["adaptive"])
+    mantissa, exponent = f"{divergence:.2e}".split("e")
+    put("loopAmrDivergence", rf"{mantissa}\times 10^{{{int(exponent)}}}", "Largest sampled face divergence on the adaptive loop pilots")
+    put("loopAmrError", g(adaptive["final_relative_magnetic_l1"], 3), "Adaptive loop at 128^2 base, endpoint relative magnetic L1")
+    put("loopUniformError", g(base["final_relative_magnetic_l1"], 3), "Uniform 128^2 loop at the same time")
+    put("loopAmrCostRatio", g(cost["adaptive_over_uniform"], 2), "Single-CPU pilot cost ratio at relative magnetic L1 = 0.20")
+
+
+def athenak_startup_trace():
+    import re
+
+    root = ROOT/"newcodes_results/mhd-results-decay-followup/53999221/seed-42/smooth-best/data/athenak_best_r1"
+    native = (root/"athenak.log").read_text()
+    counters = np.loadtxt(root/"abel.log", dtype=np.int64, ndmin=2)
+    for event, column, macro in (("pressure_or_temperature_floor", 2, "Pressure"), ("density_floor", 1, "Density")):
+        match = re.search(rf"^DECAY_EVENT {event} rank=0 cycle=(\d+) time=([\d.eE+-]+)", native, re.M)
+        first = counters[counters[:, column] > 0][0]
+        if match is None or int(first[0]) != int(match[1]) + 1:
+            raise ValueError(f"First active-cell event disagrees with the native {event} counter")
+        put("athenaKStartup"+macro, g(float(match[2]), 5), f"Seed 42, time at the start of the first step with a {event}")
+    corrected = root.parents[2]/"smooth-best_fofc/data/athenak_best_fofc_r1/athenak.log"
+    first_pressure = re.search(r"^DECAY_EVENT pressure_or_temperature_floor (.+)$",native,re.M)
+    first_prediction = re.search(r"^DECAY_EVENT fofc_prediction (.+)$",corrected.read_text(),re.M)
+    if first_pressure is None or first_prediction is None or first_pressure[1] != first_prediction[1]:
+        raise ValueError("The first uncorrected floor and the first corrected prediction disagree")
+    stop = re.search(r"Terminating on cycle limit\s+time=([\d.eE+-]+) cycle=(\d+)", native)
+    if stop is None:
+        raise ValueError("Expected the uncorrected smooth-start run to reach its cycle limit")
+    dt = re.findall(rf"^elapsed=.* cycle={stop[2]} time=[\d.eE+-]+ dt=([\d.eE+-]+)$", native, re.M)
+    value, exponent = f"{float(dt[-1]):.2e}".split("e")
+    put("athenaKStartupStop", g(float(stop[1]), 5), "Seed 42, actual time when the cycle limit was reached")
+    put("athenaKStartupFinalStep", rf"{value}\times 10^{{{int(exponent)}}}", "Seed 42, timestep at the cycle limit")
+
+
+def explicit_dissipation_pilot():
+    root = ROOT/"newcodes_results/mhd-results-dissipation-followup/53999225"
+    data = json.loads((root/"decay-comparison.json").read_text())
+    runs = data["cases"]["runs"]
+    if (len(runs) != 4 or not all(r["n"] == 128 and r["end_time"] == .2 for r in runs)
+            or len({r["common_state_sha256"] for r in runs}) != 1):
+        raise ValueError("The explicit-diffusion pilot lacks matching complete runs")
+    spread = data["cases"]["relative_flux_solver_spread"]
+    put("diffusionPilotCoefficient", str(data["diffusive_nu_eta"]), "Equal kinematic viscosity and magnetic diffusivity in the 128^3 pilot")
+    put("diffusionPilotIdealMagnetic", g(100*spread["128-ideal"]["magnetic_end"], 1), "Ideal endpoint magnetic-energy gap, percent relative to HLLE")
+    put("diffusionPilotDiffusiveMagnetic", g(100*spread["128-diffusive"]["magnetic_end"], 2), "Diffusive endpoint magnetic-energy gap, percent relative to HLLE")
+
+
 def selfconv():
     """Convergence without a truth (scripts/self_convergence.py -> self_convergence.json): how much the error against a
     set-up's own finest grid (512^2) underestimates the error against the truth, at 256^2 and 128^2, over every set-up and
@@ -658,6 +859,12 @@ def refcheck():
 
 def main():
     counts();decay();factorial();factorial_smooth();turbulence();turbulence_ramses2();nested();suite();accuracy();gem_precision();precision();mhdale();benchmark();scorecard();fofc();castro_nyx();selfconv();refcheck();nodes_per_gpu()
+    decay_reference_sensitivity()
+    cost_target_sensitivity()
+    athenak_fofc_results()
+    refinement_loop_results()
+    athenak_startup_trace()
+    explicit_dissipation_pilot()
     lines = ["% Written by scripts/manuscript_numbers.py from the records; do not edit by hand."]
     for name, value, comment in M:
         lines.append(f"\\newcommand{{\\{name}}}{{{value}}}" + (f"  % {comment}" if comment else ""))

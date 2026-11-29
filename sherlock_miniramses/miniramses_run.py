@@ -147,7 +147,8 @@ def run_miniramses(args, config, spec, settings, rundir, rep, outputs, resume=Fa
     ndim = 2 if args.geometry == "plane" else 3;n = args.n
     targets = X.output_times(config) if outputs else [0.0, float(config["t_end"])]
     tol = 1e-6*float(config["t_end"])/(int(config["frames"]) - 1)
-    prefix = spec.removesuffix(".spec");planar = X.planar(config)
+    prefix = str(args.state_prefix) if args.state_prefix is not None else spec.removesuffix(".spec")
+    planar = X.planar(config)
     if not Path(prefix + ".state").is_file():                # the driver writes the cell state for RAMSES only
         seed = args.seed if args.seed is not None else config.get("seeds", [42])[0]
         # a planar test: the plane, also for a 3D run (the patched condinit repeats it through z)

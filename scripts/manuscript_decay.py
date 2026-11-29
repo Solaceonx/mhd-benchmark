@@ -32,12 +32,14 @@ import paper_common as pc  # noqa: E402
 import sweep_data as sd  # noqa: E402
 
 TEST = "decay_supersonic"
+ATHENAK_FOFC = "athenak_best_fofc"
+CORRECTED = (*sd.FOFC, ATHENAK_FOFC)
 SETUPS = (tuple(sd.METHODS) + tuple(m for m in sd.NEWCODES if not m.startswith("nyx")) + tuple(sd.RAMSES2)   # Nyx (hydrodynamics) does not run it
-          + tuple(sd.FOFC))
+          + CORRECTED)
 # The reference pool and the spreads: double precision (and Abel et al.'s kernels), each code as its authors recommend --
 # not AthenaPK with its first-order flux correction, an option switched on after its high-order set-up failed here
-MAIN = tuple(m for m in SETUPS if m not in sd.RAMSES2_F32 and m not in sd.FOFC)
-FIGS = MAIN + ("athenapk_best_fofc",)       # the figures: MAIN and that corrected high-order set-up
+MAIN = tuple(m for m in SETUPS if m not in sd.RAMSES2_F32 and m not in CORRECTED)
+FIGS = MAIN + ("athenapk_best_fofc", ATHENAK_FOFC)
 SEEDS = (42, 43)
 WINDOW = (0.1, 0.2)                                                   # spectra averaged over these outputs
 TOL = 0.25
@@ -46,11 +48,29 @@ OUT_TEX = sd.ROOT/"manuscript"/"tables"/"decay.tex"
 CORES = 128
 
 
+def athenak_fofc_path(n, seed):
+    job = {64: "53862485", 128: "53862485", 256: "53912675", 512: {42: "53914418", 43: "53911987"}[seed]}[n]
+    return (sd.ROOT/"newcodes_results/mhd-results-athenak-fofc"/job
+            /f"{TEST}-athenak-best_fofc-run-N{n}-s{seed}"/"data/athenak_best_fofc_r1")
+
+
+def record_diagnostics(sw, m, n, seed):
+    if m != ATHENAK_FOFC:
+        return sw.diag(TEST, m, n, seed), sw.finite_rows(TEST, m, n, seed)
+    d = sd.read_csv(athenak_fofc_path(n, seed)/"diagnostics.csv")
+    return d, next((i for i, ok in enumerate(d["finite"]) if not ok), len(d["finite"]))
+
+
 def series(sw, m, n, seed=42):
     """Per finite output: t, E_K, E_M, kinetic <rho u^2>/2, 2Ω+4/3Δ, J^2 and the spectra; None without a record."""
-    sp = sw.spectra(TEST, m, n, seed);d = sw.diag(TEST, m, n, seed)
+    d, good = record_diagnostics(sw, m, n, seed)
+    if m == ATHENAK_FOFC:
+        data = sd.read_csv(athenak_fofc_path(n, seed)/"spectra.csv")
+        sp = {int(f): {k: v[data["frame"] == f] for k,v in data.items()} for f in np.unique(data["frame"])}
+    else:
+        sp = sw.spectra(TEST, m, n, seed)
     if sp is None or d is None:return None
-    good = sw.finite_rows(TEST, m, n, seed);row = {int(f): i for i, f in enumerate(d["frame"])}
+    row = {int(f): i for i, f in enumerate(d["frame"])}
     frames = [f for f in sorted(set(sp) & set(row)) if row[f] < good]
     if not frames:return None
     out = {k: [] for k in ("frame", "t", "ek", "em", "kin", "omega", "j2")};spec = []
@@ -79,6 +99,10 @@ def bandwidth(k, ratio, nyquist, tol=TOL):
 def cost(rows, m, n, seed=42, sw=None):
     """(hours on one H100, or on 128-core nodes; resource text) of a finished run, else (None, text)."""
     r = rows.get((m, n, seed))
+    if m == ATHENAK_FOFC:
+        import tomllib
+        meta = tomllib.loads((athenak_fofc_path(n, seed)/"run.toml").read_text())
+        r = dict(status=meta["status"], solver_seconds=meta["solve_seconds"], resource=f"{2 if n == 512 else 1} H100")
     if r is None and sw is not None and m in sd.FOFC and (meta := sw.meta(TEST, m, n, seed)):   # not in the site's tables: its record
         r = dict(status=meta.get("status"), solver_seconds=meta.get("solve_seconds"), resource="1 H100")
     if not r or r["status"] != "complete" or not r.get("solver_seconds"):return None, (r or {}).get("resource")
@@ -93,23 +117,38 @@ ENERGY_TOL = 0.01        # a run whose total energy moves by more than this is n
 
 
 def analyse(sw=None):
-    """Every metric per seed, against the reference run of the same seed, then averaged over the seeds whose run finished and
-    conserved energy (the spread between the seeds is kept). The figures draw seed 42, or 43 where 42 is not usable."""
+    """Measure the decay against the production reference."""
+    return next(iter(analyse_references(sw).values()))
+
+
+def analyse_references(sw=None, *, alternatives=()):
+    """Measure the same runs against the production reference and any alternate setups, loading each run once."""
     sw = sw or sd.Sweep()
     rows = {(r["method"], r["N"], r.get("seed", 42)): r for r in json.loads((sd.SITE/"media"/"analysis"/TEST/"data.json").read_text())["runs"]}
     S = {(m, n, s): series(sw, m, n, s) for m in SETUPS for n in (256, 512) for s in SEEDS}
     drift = {}
     for (m, n, s), se in S.items():
-        d = sw.diag(TEST, m, n, s)
+        d, k = record_diagnostics(sw, m, n, s)
         if se is not None and d is not None:
-            k = sw.finite_rows(TEST, m, n, s);e_ = d["energy"][:k];drift[m, n, s] = float(np.max(np.abs(e_/e_[0] - 1)))
-    done = lambda m, n, s=42: S[m, n, s] is not None and len(S[m, n, s]["t"]) == 11
-    valid = lambda m, n, s: done(m, n, s) and drift.get((m, n, s), 0.0) <= ENERGY_TOL
-    seeds_of = lambda m, n: [s for s in SEEDS if valid(m, n, s)]
-    # the reference: the largest geometric mean of the two small-scale measures (time-averaged, 512^3, mean over seeds)
+            e_ = d["energy"][:k];drift[m, n, s] = float(np.max(np.abs(e_/e_[0] - 1)))
+    status = {}
+    for run, se in S.items():
+        if se is not None and len(se["t"]) == 11:
+            status[run] = "complete" if drift.get(run, 0.0) <= ENERGY_TOL else "energy"
+        else:
+            status[run] = "stopped" if se is not None or run in rows else "not run"
+
+    def seeds_of(m, n):
+        return [s for s in SEEDS if status[m, n, s] == "complete"]
+    # The production reference has the largest geometric mean of the two small-scale measures at 512^3.
     small = {m: (np.mean([S[m, 512, s]["omega"][1:].mean() for s in seeds_of(m, 512)]), np.mean([S[m, 512, s]["j2"][1:].mean() for s in seeds_of(m, 512)]))
              for m in MAIN if seeds_of(m, 512)}
     ref = max(small, key=lambda m: np.sqrt(small[m][0]*small[m][1]))
+    return {m: _analyse_against(m, S, rows, drift, status, seeds_of, sw) for m in (ref, *alternatives)}
+
+
+def _analyse_against(ref, S, rows, drift, status, seeds_of, sw):
+    """Normalize each diagnostic to the same-seed reference and then average the usable seeds."""
     if seeds_of(ref, 512) != list(SEEDS):raise SystemExit(f"the reference {ref} must have every seed at 512^3")
     R = {s: S[ref, 512, s] for s in SEEDS}
     W = {s: {key: window_spectrum(R[s], key)[1] for key in ("v", "b", "v_solenoidal", "v_compressive")} for s in SEEDS}
@@ -122,8 +161,7 @@ def analyse(sw=None):
         for n in (256, 512):
             for s in SEEDS:
                 se = S[m, n, s];key = f"{n}_s{s}"
-                e["status"][key] = ("complete" if valid(m, n, s) else "energy" if done(m, n, s) else
-                                    "stopped" if se is not None or (m, n, s) in rows else "not run")
+                e["status"][key] = status[m, n, s]
                 e["reached"][key] = float(se["t"][-1]) if se is not None else 0.0
                 if (m, n, s) in drift:e["energy_drift"][key] = drift[m, n, s]
         for n in (256, 512):
@@ -198,7 +236,7 @@ def latex(out):
               r"stopped setup reached). Energies at $t=0.2$ and small-scale measures (time-averaged over $t=0.02$--$0.2$) at $512^3$, relative to the "
               r"reference. Effective spectral bandwidths (ESB, K11 sec.~5.4) at $256^3$ against the reference at $512^3$, from spectra averaged over "
               f"$t={WINDOW[0]}$--${WINDOW[1]}$, tolerance $\\pm{int(100*TOL)}\\%$; $\\bar\\chi$ over the same window at $512^3$. Cost to $t=0.2$ at $512^3$: "
-              r"g, hours on one H100; n, hours on 128-core nodes. Every metric is the mean over the seeds, each against the reference's run of "
+              r"g, H100 GPU-hours; n, hours on 128-core nodes. Every metric is the mean over the seeds, each against the reference's run of "
               r"the same seed." + "".join(f" $^{{\\rm a}}$Not used: {pc.label(v['setup'], True)} at ${v['N']}^3$, seed {v['seed']}, whose total "
               f"energy moved by {100*v['drift']:.0f}\\%." for v in out["energy_violations"]) + "}", r"\end{deluxetable*}"]
     return "\n".join(lines) + "\n"
@@ -247,8 +285,8 @@ def fig_rates(sw, out=None):
     for m in ms:
         e = out["setups"][m];t = np.array(e["t_512"]);kw = _draw_kw(m, lw=1.0)
         axs[0, 0].plot(t, e["ek_512"], **kw);axs[0, 1].plot(t, e["em_512"], **kw)
-        axs[1, 0].plot(t[1:], (np.array(e["omega_512"])/np.array(e["ref_omega_512"]))[1:], **kw)
-        axs[1, 1].plot(t[1:], (np.array(e["j2_512"])/np.array(e["ref_j2_512"]))[1:], **kw)
+        axs[1, 0].plot(t[1:], np.array(e["omega_512"][1:])/np.array(e["ref_omega_512"][1:]), **kw)
+        axs[1, 1].plot(t[1:], np.array(e["j2_512"][1:])/np.array(e["ref_j2_512"][1:]), **kw)
     axs[0, 0].set_yscale("log");axs[0, 0].set_ylabel(r"$E_{\rm K}=\langle u^2\rangle/2$")
     axs[0, 1].set_ylabel(r"$E_{\rm M}=\langle B^2\rangle/2$")
     axs[1, 0].set_ylabel(r"$(2\Omega+\frac{4}{3}\Delta)\,/\,$reference");axs[1, 1].set_ylabel(r"$J^2\,/\,$reference")

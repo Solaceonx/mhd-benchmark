@@ -1,0 +1,34 @@
+--- a/src/srcterms/turb_driver.cpp
++++ b/src/srcterms/turb_driver.cpp
+@@ -860,6 +860,7 @@
+     if (pmy_pack->pmhd != nullptr) w0 = (pmy_pack->pmhd->w0);
+   }
+ 
++  const bool account_for_work = !flag_relativistic && !flag_twofl && peos->eos_data.is_ideal;
+   auto force_ = force;
+   auto force_tmp_ = force_tmp;
+ 
+@@ -890,6 +891,11 @@
+       Real Fv = (v1*ux + v2*uy + v3*uz)/ut;
+ 
+       u0(m,IEN,k,j,i) += Fv*den*dt;
++    } else if (account_for_work) {
++      // The momentum kick must leave the internal energy unchanged.
++      u0(m,IEN,k,j,i) += dt*(v1*u0(m,IM1,k,j,i) + v2*u0(m,IM2,k,j,i)
++                             + v3*u0(m,IM3,k,j,i))
++                          + 0.5*den*dt*dt*(v1*v1 + v2*v2 + v3*v3);
+     }
+     u0(m,IM1,k,j,i) += den*v1*dt;
+     u0(m,IM2,k,j,i) += den*v2*dt;
+@@ -1189,6 +1195,11 @@
+         Real Fv_avg = den*(t1*ux + t2*uy + t3*uz)/ut/t0;
+ 
+         u0(m,IEN,k,j,i) -= Fv_avg;
++      } else if (account_for_work) {
++        const Real v1 = t1/t0, v2 = t2/t0, v3 = t3/t0;
++        u0(m,IEN,k,j,i) += 0.5*den*(v1*v1 + v2*v2 + v3*v3)
++                            - (v1*u0(m,IM1,k,j,i) + v2*u0(m,IM2,k,j,i)
++                               + v3*u0(m,IM3,k,j,i));
+       }
+       u0(m,IM1,k,j,i) -= den*t1/t0;
+       u0(m,IM2,k,j,i) -= den*t2/t0;

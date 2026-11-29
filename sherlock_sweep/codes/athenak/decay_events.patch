@@ -1,0 +1,139 @@
+--- a/src/eos/eos.hpp
++++ b/src/eos/eos.hpp
+@@ -345,6 +345,9 @@
+   void PrimToCons(const DvceArray5D<Real> &prim, const DvceArray5D<Real> &bcc,
+                   DvceArray5D<Real> &cons, const int il, const int iu,
+                   const int jl, const int ju, const int kl, const int ku) override;
++ private:
++  bool trace_events_ = false;
++  bool traced_prediction_ = false, traced_density_ = false, traced_pressure_ = false;
+ };
+ 
+ //----------------------------------------------------------------------------------------
+--- a/src/eos/ideal_mhd.cpp
++++ b/src/eos/ideal_mhd.cpp
+@@ -6,7 +6,14 @@
+ //! \file ideal_mhd.cpp
+ //! \brief derived class that implements ideal gas EOS in nonrelativistic mhd
+ 
++#include <climits>
++#include <iomanip>
++#include <iostream>
++#include <sstream>
++
+ #include "athena.hpp"
++#include "globals.hpp"
++#include "parameter_input.hpp"
+ #include "mhd/mhd.hpp"
+ #include "eos.hpp"
+ #include "eos/ideal_c2p_mhd.hpp"
+@@ -16,6 +23,7 @@
+ 
+ IdealMHD::IdealMHD(MeshBlockPack *pp, ParameterInput *pin) :
+     EquationOfState("mhd", pp, pin) {
++  trace_events_ = pin->GetOrAddBoolean("mhd", "trace_decay_events", false);
+   eos_data.is_ideal = true;
+   eos_data.gamma = pin->GetReal("mhd","gamma");
+   eos_data.iso_cs = 0.0;
+@@ -43,9 +51,15 @@
+   const int nkji = (ku - kl + 1)*nji;
+   const int nmkji = nmb*nkji;
+ 
++  const bool trace_prediction = trace_events_ && !traced_prediction_ && only_testfloors;
++  const bool trace_density = trace_events_ && !traced_density_ && !only_testfloors;
++  const bool trace_pressure = trace_events_ && !traced_pressure_ && !only_testfloors;
++  auto bounds = pmy_pack->pmesh->mb_indcs;
++  int first_prediction = INT_MAX, first_density = INT_MAX, first_pressure = INT_MAX;
+   int nfloord_=0, nfloore_=0, nfloort_=0;
+   Kokkos::parallel_reduce("mhd_c2p",Kokkos::RangePolicy<>(DevExeSpace(), 0, nmkji),
+-  KOKKOS_LAMBDA(const int &idx, int &sumd, int &sume, int &sumt) {
++  KOKKOS_LAMBDA(const int &idx, int &sumd, int &sume, int &sumt,
++                 int &prediction, int &density, int &pressure) {
+     int m = (idx)/nkji;
+     int k = (idx - m*nkji)/nji;
+     int j = (idx - m*nkji - k*nji)/ni;
+@@ -79,6 +93,18 @@
+     HydPrim1D w;
+     bool dfloor_used=false, efloor_used=false, tfloor_used=false;
+     SingleC2P_IdealMHD(u, eos, w, dfloor_used, efloor_used, tfloor_used);
++
++    if ((trace_prediction || trace_density || trace_pressure) &&
++        i >= bounds.is && i <= bounds.ie && j >= bounds.js && j <= bounds.je &&
++        k >= bounds.ks && k <= bounds.ke) {
++      if (trace_prediction && (dfloor_used || efloor_used || tfloor_used)) {
++        prediction = (idx < prediction) ? idx : prediction;
++      }
++      if (trace_density && dfloor_used) { density = (idx < density) ? idx : density; }
++      if (trace_pressure && (efloor_used || tfloor_used)) {
++        pressure = (idx < pressure) ? idx : pressure;
++      }
++    }
+ 
+     // set FOFC flag and quit loop if this function called only to check floors
+     if (only_testfloors) {
+@@ -119,7 +145,31 @@
+         prim(m,n,k,j,i) = cons(m,n,k,j,i)/u.d;
+       }
+     }
+-  }, Kokkos::Sum<int>(nfloord_), Kokkos::Sum<int>(nfloore_), Kokkos::Sum<int>(nfloort_));
++  }, Kokkos::Sum<int>(nfloord_), Kokkos::Sum<int>(nfloore_), Kokkos::Sum<int>(nfloort_),
++     Kokkos::Min<int>(first_prediction), Kokkos::Min<int>(first_density),
++     Kokkos::Min<int>(first_pressure));
++
++  const auto report = [&](const char *kind, int index, bool &traced) {
++    if (index == INT_MAX) return;
++    traced = true;
++    const int m = index/nkji, k = (index % nkji)/nji;
++    const int j = (index % nji)/ni, i = index % ni;
++    const auto loc = pmy_pack->pmb->mb_size.h_view(m);
++    const auto *mesh = pmy_pack->pmesh;
++    std::ostringstream line;
++    line << std::setprecision(17) << "DECAY_EVENT " << kind
++         << " rank=" << global_variable::my_rank << " cycle=" << mesh->ncycle
++         << " time=" << mesh->time << " dt=" << mesh->dt
++         << " x=" << loc.x1min + (il+i-bounds.is+0.5)*loc.dx1
++         << " y=" << loc.x2min + (jl+j-bounds.js+0.5)*loc.dx2
++         << " z=" << loc.x3min + (kl+k-bounds.ks+0.5)*loc.dx3;
++    std::cout << line.str() << std::endl;
++  };
++  if (trace_events_) {
++    report("fofc_prediction", first_prediction, traced_prediction_);
++    report("density_floor", first_density, traced_density_);
++    report("pressure_or_temperature_floor", first_pressure, traced_pressure_);
++  }
+ 
+   // store appropriate counters
+   if (only_testfloors) {
+--- a/src/srcterms/turb_driver.hpp
++++ b/src/srcterms/turb_driver.hpp
+@@ -37,6 +37,7 @@
+   int nlow, nhigh;
+   int mode_count;
+   Real tcorr, dedt;
++  int forcing_seed_ = 1;
+   Real expo, exp_prl, exp_prp;
+   int driving_type;
+ 
+--- a/src/srcterms/turb_driver.cpp
++++ b/src/srcterms/turb_driver.cpp
+@@ -64,6 +64,11 @@
+   dedt = pin->GetOrAddReal("turb_driving", "dedt", 0.0);
+   // correlation time
+   tcorr = pin->GetOrAddReal("turb_driving", "tcorr", 0.0);
++  forcing_seed_ = pin->GetOrAddInteger("turb_driving", "random_seed", 1);
++  if (forcing_seed_ <= 0) {
++    std::cerr << "turb_driving/random_seed must be positive" << std::endl;
++    std::exit(EXIT_FAILURE);
++  }
+ 
+   Real nlow_sqr = nlow*nlow;
+   Real nhigh_sqr = nhigh*nhigh;
+@@ -168,7 +173,7 @@
+     force_(m,n,k,j,i) = 0.0;
+   });
+ 
+-  rstate.idum = -1;
++  rstate.idum = -static_cast<int64_t>(forcing_seed_);
+ 
+   auto kx_mode_ = kx_mode;
+   auto ky_mode_ = ky_mode;

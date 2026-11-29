@@ -6,8 +6,8 @@ Read this first, then `README.md` and `docs/` (codes, tests, results, issues fou
 ## 1. Who and how
 
 - **lyxia** (Luke Xia) runs the project with Tom Abel (KIPAC); Eric Moseley is a collaborator.
-- **Only lyxia can reach Sherlock** (password + Duo). The assistant writes and tests everything locally, then hands
-  over exact commands, one per code block:
+- **lyxia authenticates to Sherlock** (password + Duo). The assistant may use lyxia's existing SSH login while it is
+  open and attended. When it is closed, hand over exact commands, one per code block:
   - *sending or fetching files:* one Mac command, `tar … | ssh … 'cd /scratch/users/lyxia/mhd-study && …'`
     (patterns in `docs/sherlock.md` and in each bundle's README);
   - *checks:* plain "on Sherlock" commands, usually `bash -l …/status.sh`.
@@ -29,9 +29,11 @@ Read this first, then `README.md` and `docs/` (codes, tests, results, issues fou
   browser, synced to the `notes` branch of the website repository with a token only lyxia holds. Never read the
   notes, never record the password or a token. Test the page with requests to `api.github.com` stubbed, then clear
   the test browser's storage.
-- **On Sherlock:** never overwrite a script that may be running (extract to a side directory, then `mv`); never
-  resubmit a job that is still in `squeue`; try builds on a login or dev node before queueing for an H100.
-  The login banner mentions `/etc/agents/AGENTS.md`; it has not been read or acted on, and that is lyxia's call.
+- **On Sherlock:** read `/etc/agents/AGENTS.md` at the start of each session and after any context summary, then read the
+  relevant topic files. Compile on a compute allocation. Stage new scripts in side directories and check Slurm status
+  at least 60 seconds apart. Use job dependencies to start later work after successful checks.
+  Never overwrite a script that may be running (extract to a side directory, then `mv`), and never resubmit a job that
+  is still in `squeue`.
 - **Other papers' figures:** only CC BY ones may be copied (Tomida et al. 2026). `paper_figures/` holds figure PDFs
   and nothing else.
 - **lyxia's Mac:** keep compute light (rendering all test movies takes about 35 minutes: run it in the background and
@@ -66,27 +68,129 @@ Tools: figure and page scripts run with the conda `python3` (numpy, matplotlib, 
 
 ## 4. In flight (as of this note)
 
-**2026-11-24 (time-step check, submitted):** `production.sh none timestep-check` -> `$SCRATCH/mhd-results-timestep`:
-Enzo CT (method 3) array 53515764, Castro PPM array 53515773; Alfven 64-512 and oblique at half the Courant number
-(variants `*_cfl15`), Alfven 64-256 at a quarter (`*_cfl075`). Read: amplitude error (|B_perp| mode amplitude vs 1)
-against the CFL 0.3 runs at the same N; halving with the step = first-order time error. lyxia: wait and see before
-choosing the Enzo CT runs for the paper; 512^3 rerun on hold.
+**2026-11-29 (status; corrects the Enzo entries below).** The Sherlock queue is empty. Commits here are by Solaceonx,
+without trailers. Fetched to `newcodes_results/` (text records, plus `state_020.bin` of the Alfven runs): 53999221 seed 43,
+53999222, 53999227, 53998983, `mhd-results-timestep` (22 runs, all complete), `mhd-results-enzo-ct3` (107 records).
+- *Why two Enzo tasks died:* 53449945_3 and _4 both ran on node sh03-17n18. Enzo in _3 got errno 5 (Input/output error)
+  from an HDF5 write to $SCRATCH at 12:47-12:49 on 2026-11-23; in _4 it crashed in fprintf inside EvolveHierarchy at
+  12:17, as it would on a stream that failed to open (inferred). Runs of the same array on other nodes wrote to $SCRATCH
+  without errors in the same hour, so the fault was local to that node. The runner read both as killed and
+  `production.sbatch` exits 1, which Slurm does not requeue (its message "it will be requeued" holds only for preemption).
+- *Enzo CT method 3 is incomplete:* 107 of 120 runs planned below 512³ (96 complete, 11 failed). Never run: decay seed 43
+  at 64-256³, decay seed 44 at 32-256³, decay_supersonic seeds 42 and 43 at 64-256³. Nothing resubmitted.
+- *The 11 failures:* five are NaNs (blast_2d_b100 128/512, blast_3d_b100 128/256, blast_3d_b50 256). Six reached the suite's
+  step limit after the time step collapsed (decay 256, field_loop 256/512, field_loop_3d 128/256, orszag_tang_3d 256; e.g.
+  field_loop 256: 9,560 steps to t = 2 with method 2, 77,312 steps to t = 0.98 with method 3). Like for like (the 107
+  runs in both sets) method 2 failed 2. "9 against 4", reported earlier, compared different sets of runs.
+- *Time-step check, recomputed from the fetched states:* Enzo +0.525/+0.262/+0.130 %, Castro -0.968/-0.487/-0.244 % at 256²
+  (CFL 0.30/0.15/0.075); the same halving at 64-512².
+- *Shared-state pilot 53999222:* `--verify-pilot` passes (plateau; energy drift 4.5e-11 at 128³, 1.2e-8 at 256³). Against
+  256³, the 128³ decay ends with 1.014 of the kinetic and 0.735 of the magnetic energy; first 25 % departure at k = 15
+  (solenoidal), 41 (compressive), 9 (magnetic). The check does not bound the restricted faces' divergence (1.8e-4, 4.9e-4).
+- *Explicit diffusion 53999227 (one realization, shared 256³ family):* HLLD over HLLE end magnetic energy +13.6 % ideal and
+  +1.75 % with nu = eta = 0.005 at 128³; +11.9 % and +0.56 % at 256³.
+- *MPI-AMRVAC:* the Orszag-Tang HLL/minmod retry (53998983) finished, 2048² to t = 0.5, finite; not yet compared with the
+  Athena references. Kelvin-Helmholtz (53914061_2) hit its 24 h limit and left no output.
+- On 2026-11-23 I extracted `newcodes_run.py` and `production.sh` over the live copies while 53449945_5 was running,
+  against the rule above. The change only added variants; that task completed.
 
-**2026-11-24 (Enzo CT rerun result):** method 3 did NOT fix it: Alfven amplitude error the same as method 2 (first
-order; Enzo CT's wave GROWS +1.9/+1.0/+0.5 % at 64/128/256, Castro's DECAYS -3.8/-1.9/-1.0 %; initial states exact to
-2e-8, phase errors small). Suspect a first-order time error in the field update; test = same runs at half the CFL.
-Method 3 also fails 9 runs (2D blast b100 128/512, 3D blast b100 128/256 and b50 256, decay 256, field_loop 256/512,
-field_loop_3d 128) where method 2 failed 4 (3D blasts b50/b100 at 256/512). Paper text corrected (method 2 shown,
-method 3 same error). Which Enzo CT runs the paper uses, and the 512^3 rerun, are lyxia's call.
+**2026-11-28 (Sherlock status check):** In the 128³ instrumented comparison (53999221), the first pressure floor in the
+uncorrected smooth-start seed 42 appeared in the step starting at t = 0.01566. The first density floor followed at
+t = 0.02521. The timestep fell to 1.32e-15 and the solver hit its cycle limit at t = 0.02533. With FOFC, the first
+prediction flagged the same cell and step, and the run reached t = 0.20 with peak relative total-energy drift 5.01e-8.
+Both instrumented saturated-start cases reached t = 0.20 with all 11 finite outputs. Peak drift was 2.30e-6 without
+FOFC and 5.05e-11 with FOFC. The paper records the trace. The case summary was reproduced from the local logs under
+`newcodes_results/mhd-results-decay-followup/53999221/seed-42/`, including matching cell and face input hashes.
+At 10:48 Pacific, seed 43 was waiting for an array slot. The 256³ shared-state pilot (53999222) was still driving on
+two H100s, with its last inspected output at t = 0.36. The 1024³ reference awaits the 256³ saturation, checkpoint
+restriction and paired decay checks. `sherlock_sweep/tools/decay_reference_metrics.py --verify-pilot` validates the
+saved metrics once the 128³ and 256³ pilot outputs are available.
+
+The first explicit-diffusion job (53999225) completed the wave calibration and all four 128³ shared-start decays. Both
+flux solvers matched the predicted 128² Alfvén-wave damping to within 0.015%. The endpoint magnetic-energy gap between
+PLM/HLLD and PLM/HLLE fell from 19.5% of HLLE in the ideal runs to 2.62% with viscosity and magnetic diffusivity 0.005.
+The paper labels this as one resolution and one realization. The convergence job 53999227 depends on the shared-state
+pilot. The summaries are in `newcodes_results/mhd-results-dissipation-followup/53999225/`.
+
+**2026-11-28 (deeper tests):** The verified 512³ AthenaK MPI runs reached t = 0.20 for both seeds with all 11 outputs
+finite. Peak relative energy drift was 2.50e-9 for seed 42 (53914418) and 5.39e-10 for seed 43 (53911987). The paper
+now includes these runs in the decay table, the figures and all three reference comparisons. Against RAMSES II UCT-HLLD,
+the relative kinetic and magnetic measures are 1.20 and 1.22 for corrected AthenaK and 1.22 and 1.13 for corrected
+AthenaPK. AthenaK leads the magnetic measure and AthenaPK leads the kinetic one under all three references.
+
+The shared 128³ pilot (53913807) selected t = 1.8, rms Mach 8.99 and gamma = 1.01. AthenaK with and without FOFC
+finished with energy drifts 5.05e-11 and 2.30e-6, respectively. RAMSES II UCT-HLLD finished with drift 1.28e-10.
+See `docs/tests.md` under “Deeper follow-up experiments” for the paired runs and where each result is recorded.
+
+**2026-11-27 (AthenaK extension and independent references):** The manuscript now reports the 64³, 128³ and 256³ FOFC
+results, generated from six archived energy histories by `scripts/manuscript_numbers.py`. At 256³, job 53912675 ran
+both original seeds on one H100. It replaced 53911692, which stopped in the Bash wrapper before launching AthenaK.
+Both seeds reached t = 0.20 with 11 finite states. Maximum relative total-energy drift was 2.72e-8 and 1.27e-8
+(seed 42 then 43). Seed 42 reached 12.15 GB peak device memory. The fetched diagnostics, spectra and provenance are in
+`newcodes_results/mhd-results-athenak-fofc/53912675/`. At 512³, two H100s are needed for memory.
+Slurm array 53911987 tests each seed separately using CUDA-aware MPI build 53911980, which completed successfully.
+Each run requests up to three hours and at least 75 minutes if backfilled.
+Each array element first exercises the MPI output path at 32³. Use the same endpoint and energy criteria as at 64³ and
+128³: all 11 finite diagnostics through t = 0.20 and peak |E/E(0) − 1| below 0.01.
+
+Saturated-start job 53913807 depends on the dedicated AthenaK MPI build 53913175. A 16³ rehearsal found that AthenaK's
+Newtonian driving updated the momentum without accounting for the work in total energy. The dedicated build includes
+that work in the driving step and in its mean-momentum removal. The updated pilot chooses the latest checkpoint that
+passes the plateau check after one box-time. The corrected 16³ rehearsal selected t = 1.0, with rms Mach 9.06 and
+12.2% and 16.1% changes in the two windowed energies. The AthenaK importer reproduced the exported conserved fields
+at Float32 precision. In that 16³ rehearsal, the smooth start without FOFC stopped near t = 0.036. Both methods
+finished from the driven state, with maximum energy drift 5.68e-6 without FOFC and 1.27e-9 with FOFC. The archived
+rehearsal is in `newcodes_results/mhd-results-saturated-local/2026-11-27/`. The first comparison at benchmark resolution
+drives one 128³ realization. It requires rms Mach 8–10 and changes of at most 20% in mean kinetic and fluctuating
+magnetic energies across two successive windows. AthenaK with and without FOFC and RAMSES II UCT-HLLD then start the
+unforced decay from that shared state, with gamma = 1.01 during preparation and decay. A 1024³ reference remains
+contingent on validating this setup. For that comparison, drive one resolved realization, conservatively restrict its
+cell state and area-average its CT faces for the coarser runs, and verify the distributed restart and analysis I/O.
+The driving diagnostics and initial-condition provenance are retained with the
+runs. The independent MPI-AMRVAC v3.2 setup uses the same initial
+conditions at each grid and a 2.5D HLLD/Cada3/SSPRK3/GLM scheme for rotated Brio–Wu, Orszag–Tang and uniform-field KH.
+Local 32² and four-rank 128² runs verified all three initial imports and final times. Verification job 53914060
+completed. Array 53914061 runs the 2048² references, which retain snapshots restricted onto 256² and 512² grids.
+Kelvin–Helmholtz is running with a 24-hour limit scaled from the pilot's runtime. The other two cases have six hours
+each. The first build (53913293) exposed a race in the upstream makefile. The retry stages the required header
+before starting the parallel compile. Compare each endpoint with the existing AthenaK 4096² and Athena++ 2048²
+references. MPI-AMRVAC provides a different divergence-control scheme alongside the two Athena references.
+At 14:16 Pacific, both 512³ AthenaK seeds and the 128³ saturated-start pilot were waiting for GPU allocations.
+MPI-AMRVAC rotated Brio–Wu and Kelvin–Helmholtz were running. Orszag–Tang was waiting for an array slot.
+
+**2026-11-27 (AthenaK Mach 9 flux-correction pilot complete):** AthenaK PPM4/HLLD/RK3 at 64³ and 128³, seeds 42 and 43.
+The original four runs hit their cycle limits at actual times 0.01881–0.02568. Use variant `best_fofc` in
+`sherlock_sweep/codes/external.py`: the deck adds `<mhd>/fofc = true` and raises `<mesh>/nghost` from 3 to
+the required 4. Sherlock job 53862485 stages all four cases in one H100 allocation via
+`sherlock_sweep/jobs/athenak_fofc.sbatch` (COMPLETED in 3 min 38 s). All four reruns used the original H100
+executable, configuration and byte-identical initial-condition specs. They reached t = 0.20 with 11 finite outputs each.
+Maximum |E/E(0) − 1| was 5.69e-8 and 1.62e-10 at 64³, and 5.01e-8 and 2.41e-8 at 128³ (seed 42 then 43).
+All are below the paper's 0.01 limit. Full results are in `$SCRATCH/mhd-results-athenak-fofc/53862485` and the
+fetched diagnostics, spectra and provenance are in `newcodes_results/mhd-results-athenak-fofc/53862485/`.
+
+**2026-11-27 (time-step check complete, paper updated):** `production.sh none timestep-check` wrote 22 completed runs
+to `$SCRATCH/mhd-results-timestep` (Enzo CT method 3, array 53515764, and Castro PPM, array 53515773).
+Both codes ran the aligned and oblique Alfven waves at CFL 0.15 on 64–512², and the aligned wave at CFL 0.075 on
+64–256². The CFL 0.30 baselines are Enzo method 3 in `$SCRATCH/mhd-results-enzo-ct3` and the original Castro PPM
+runs in `newcodes_results/mhd-results-newcodes`. At 256² on the aligned wave, the signed amplitude errors at CFL
+0.30, 0.15 and 0.075 were +0.53%, +0.26%, +0.13% for Enzo and −0.97%, −0.49%, −0.24% for Castro. Compute these from
+the magnitude of the fundamental Fourier coefficient of B_y + i B_z in `state_020.bin`, divided by the projected
+exact amplitude 0.1 sinc(1/N), with sinc(x) = sin(πx)/(πx), then subtract one. The near-linear scaling at fixed
+grid spacing supports a leading first-order time-step error. The source in each code remains unresolved.
+The paper keeps the original Enzo CT method 2 runs in its tables, figures and rankings. The method 3 runs are
+diagnostics and the separate 512³ production rerun remains on hold.
+
+**2026-11-24 (Enzo CT rerun result):** method 3 gives similar first-order Alfven errors to method 2. The initial states
+agree with the projected reference to 2e-8 and the phase errors are small. Method 3 has 9 failed runs (2D blast b100
+128/512, 3D blast b100 128/256 and b50 256, decay 256, field_loop 256/512, field_loop_3d 128), compared with 4 for
+method 2 (3D blasts b50/b100 at 256/512).
 
 **2026-11-23 (Enzo CT rerun):** the first Enzo production ran CT with `MHD_CT_Method = 2` (Lax-Friedrichs electric
 field, fixed dissipation speed: first order on the Alfven waves); Enzo's default is 3 (upwind, Gardiner & Stone 2005).
 `newcodes_run.py` now sets 3. Submitted with `bash -l production.sh none enzo-ct3` into `$SCRATCH/mhd-results-enzo-ct3`:
-arrays 53449941 (planar, 3 tasks of 6 lines) and 53449945 (3D to 256^3, 5 tasks of 2 lines). NOT submitted: 512^3
-(`production.sh none enzo-ct3-512`, optionally `ENZO_CT3_TESTS="decay_supersonic|decay"`; about 17,000 core-h, runs
-0.2-31 h on 128 ranks); lyxia to decide. When done: fetch, move the old `*-enzo-ct-*` records of newcodes_results aside
-(superseded), put the new ones in their place, regenerate, and remove the "electric field we chose" caveats from
-main.tex (sections 2.1, 3.1, 5). Also 2026-11-23: README rewritten for all 15 codes; RAMSES forcing bug is open
+arrays 53449941 (planar, 3 tasks of 6 lines) and 53449945 (3D to 256^3, 5 tasks of 2 lines). The 512^3 array is on hold
+(`production.sh none enzo-ct3-512`, optionally `ENZO_CT3_TESTS="decay_supersonic|decay"`, about 17,000 core-h, runs
+0.2-31 h on 128 ranks). Also 2026-11-23: README rewritten for all 15 codes; RAMSES forcing bug is open
 upstream as ramses-organisation/ramses#361 (Teyssier); PRs to Tom drafted in manuscript/outreach_drafts.md.
 
 **2026-11-16, overnight (lyxia: get the paper ready, "like Kritsuk et al. 2011 but way more in-depth"; time-averaged

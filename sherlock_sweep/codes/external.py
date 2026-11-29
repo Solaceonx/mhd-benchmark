@@ -56,6 +56,9 @@ VARIANTS = {
     },
 }
 
+VARIANTS["athenak"]["best_fofc"] = dict(VARIANTS["athenak"]["best"], fofc=True)
+VARIANTS["athenak"]["plm_hlld"] = dict(VARIANTS["athenak"]["matched"], rsolver="hlld")
+
 
 def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -181,22 +184,41 @@ class GpuMemorySampler:
 
 
 # ------------------------------------------------------------------------------ AthenaK
-def athenak_input(config, n, spec, settings, geometry, outputs, basename, restart_every=0):
+def athenak_input(config, n, spec, settings, geometry, outputs, basename, restart_every=0,
+                  *, meshblock=None, single_file_per_rank=True):
     nz = 1 if geometry == "plane" else n
     t_end = float(config["t_end"]);dt_out = t_end/(int(config["frames"]) - 1)
+    # AthenaK needs one additional ghost zone when it extends its flux computation for FOFC.
+    nghost = (2 if settings["reconstruct"] == "plm" else 3) + int(settings.get("fofc", False))
     lines = [
         "<job>", f"basename = {basename}",
-        "<mesh>", "nghost = 3" if settings["reconstruct"] != "plm" else "nghost = 2",
+        "<mesh>", f"nghost = {nghost}",
     ]
     for d, nd in zip((1, 2, 3), (n, n, nz)):
         lines += [f"nx{d} = {nd}", f"x{d}min = 0.0", f"x{d}max = 1.0", f"ix{d}_bc = periodic", f"ox{d}_bc = periodic"]
-    lines += ["<meshblock>", f"nx1 = {n}", f"nx2 = {n}", f"nx3 = {nz}",
+    block = meshblock or n
+    lines += ["<meshblock>", f"nx1 = {block}", f"nx2 = {block}", f"nx3 = {min(block, nz)}",
         "<time>", "evolution = dynamic", f"integrator = {settings['integrator']}", f"cfl_number = {settings['cfl']}",
         f"nlim = {step_cap(config, n)}", f"tlim = {t_end!r}", "ndiag = 1000000",
         "<mhd>", "eos = ideal", f"reconstruct = {settings['reconstruct']}", f"rsolver = {settings['rsolver']}",
-        f"gamma = {gamma_of(config)!r}", "dfloor = 1.0e-6", "pfloor = 1.0e-6",
-        "<problem>", f"spec_file = {spec}",
-        "<output1>", "file_type = bin", "variable = mhd_u_bcc", f"dt = {dt_out if outputs else t_end!r}", "single_file_per_rank = true"]
+        f"gamma = {gamma_of(config)!r}", "dfloor = 1.0e-6", "pfloor = 1.0e-6"]
+    if settings.get("fofc"):
+        lines.append("fofc = true")
+    for coefficient in ("nu_iso", "eta_ohm"):
+        if coefficient in config:
+            value = float(config[coefficient])
+            if not np.isfinite(value) or value < 0:
+                raise ValueError(f"Invalid diffusion coefficient {coefficient}: {value}")
+            lines.append(f"{coefficient} = {value!r}")
+    lines += ["<problem>", f"spec_file = {spec}",
+        "<output1>", "file_type = bin", "variable = mhd_u_bcc", f"dt = {dt_out if outputs else t_end!r}",
+        f"single_file_per_rank = {str(single_file_per_rank).lower()}"]
+    if settings.get("state_prefix"):
+        lines.insert(lines.index("<output1>"), f"state_prefix = {settings['state_prefix']}")
+    if config.get("trace_decay_events", False):
+        lines[lines.index("ndiag = 1000000")] = "ndiag = 1"
+        lines.insert(lines.index("<problem>"), "trace_decay_events = true")
+        lines += ["<output3>", "file_type = log", "dcycle = 1"]
     if restart_every > 0:
         # Restart points on output times (the abel_suite patch lands steps on every output block's times).
         lines += ["<output2>", "file_type = rst", f"dt = {restart_every*dt_out!r}"]
@@ -280,7 +302,8 @@ def run_athenak(args, config, spec, settings, rundir, rep, outputs, resume=False
     elif restart is None:
         # Fresh start (also after an interruption before the first restart point): drop partial output.
         for path in (rundir/"bin", rundir/"rst"):shutil.rmtree(path, ignore_errors=True)
-        deck.write_text(athenak_input(config, args.n, spec, settings, args.geometry, outputs, "abel", every))
+        deck.write_text(athenak_input(config, args.n, spec, settings, args.geometry, outputs, "abel", every,
+                                      meshblock=args.meshblock, single_file_per_rank=not args.mpi))
         cmd = shlex.split(args.mpi or "") + [args.exe, "-i", str(deck), "-d", str(rundir)]
     else:
         # AthenaK keeps each output block's last_time in its parameter text with 6 significant digits; after a restart
@@ -729,6 +752,8 @@ def main():
     p.add_argument("n", type=int);p.add_argument("outdir", type=Path)
     p.add_argument("--repeats", type=int, default=None);p.add_argument("--seed", type=int, default=None)
     p.add_argument("--exe", required=True);p.add_argument("--mpi", default="")
+    p.add_argument("--meshblock", type=int, help="AthenaK: cells per side of each meshblock")
+    p.add_argument("--state-prefix", type=Path, help="read a shared cubic .state and .face1–3 initial state")
     p.add_argument("--geometry", choices=("cube", "plane"), default="cube")
     p.add_argument("--device", default=os.environ.get("MHD_DEVICE", "unknown"))
     p.add_argument("--device-kind", choices=("gpu", "cpu"), default=None,
@@ -747,7 +772,22 @@ def main():
     if not Path(args.exe).is_file():sys.exit(f"Executable not found: {args.exe}")
     if args.variant not in VARIANTS[args.code]:sys.exit(f"variant must be one of {sorted(VARIANTS[args.code])}")
     if args.code not in RUNNERS:sys.exit(f"{args.code} runner not implemented yet")
+    if args.meshblock is not None and (args.code != "athenak" or args.meshblock <= 0 or args.n % args.meshblock):
+        sys.exit("--meshblock requires AthenaK and a positive divisor of N")
     config = load_config(args.config);settings = VARIANTS[args.code][args.variant]
+    common_state = {}
+    if args.state_prefix is not None:
+        if args.code not in ("athenak", "ramses2") or args.geometry != "cube" or config["problem"] != "decay":
+            sys.exit("--state-prefix requires cubic decay in AthenaK or RAMSES II")
+        args.state_prefix = args.state_prefix.resolve()
+        for extension, fields in (("state", 9), ("face1", 1), ("face2", 1), ("face3", 1)):
+            file = Path(f"{args.state_prefix}.{extension}")
+            if not file.is_file() or file.stat().st_size != args.n**3 * fields * 4:
+                sys.exit(f"Invalid shared initial field: {file}")
+            with file.open("rb") as stream:
+                common_state[extension + "_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+        common_state["prefix"] = str(args.state_prefix)
+        settings = dict(settings, state_prefix=str(args.state_prefix))
     restrict = [int(m) for m in args.restrict_to.split(",") if m]
     if any(args.n % m for m in restrict):sys.exit("--restrict-to grids must divide N")
     if args.ic_only:config.update(t_end=1e-9, frames=2)
@@ -786,6 +826,8 @@ def main():
            "geometry": args.geometry, "executable": str(Path(args.exe).resolve()), "executable_sha256": sha256(args.exe),
            "slurm_job_id": os.environ.get("SLURM_JOB_ID", "interactive"), "launcher": args.mpi or "none",
            "spec_sha256": sha256(str(spec) + ".spec")}
+    if common_state:
+        env["common_state"] = common_state
     envfile = "environment_resumed_" + os.environ.get("SLURM_RESTART_COUNT", "x") + ".toml" if resuming else "environment.toml"
     (out/envfile).write_text(toml_dump(env))
     completed_native_dirs = []
@@ -812,6 +854,8 @@ def main():
                 "saved_shape": [args.n, args.n, 9] if planar(config) or slice_out else [args.n, args.n, args.n, 9],
                 "snapshots_written": rep == 1, "frames": [], "precision": "fp64 evolution; Float32 snapshots",
                 "t_end_requested": float(config["t_end"])}
+        if common_state:
+            meta["common_state"] = common_state
         if slice_out:meta["slice"] = "z midplane"
         code_rc, tail, perf, frames = RUNNERS[args.code](args, config, str(spec) + ".spec", settings, rundir, rep, rep == 1, resume_native)
         if was_killed(code_rc, tail) or perf.get("interrupted"):

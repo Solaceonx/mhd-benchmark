@@ -37,7 +37,12 @@ function process(dir)
     spectra_every=planar || !rep1 ? 0 : Int(get(config,"spectra_every",0))
     meta["slice_frames"]=slice_frames;meta["slice_shape"]=[n,n,9];meta["slice_plane"]=n÷2+1;meta["restrict_to"]=restrict_to
     meta["spectra_every"]=spectra_every;meta["diagnostics_scope"]="tools/postprocess_external.jl with src/lean.jl ($(GPU ? "GPU" : "CPU")), full volume, Float64 accumulation"
-    h,_=Problems.initial(name,n;seed,mach,par=config,plane=planar);h0=h     # planar: the z = 1 plane only
+    h = if haskey(meta,"common_state")
+        load(meta["common_state"]["prefix"]*".state",shape)
+    else
+        Problems.initial(name,n;seed,mach,par=config,plane=planar)[1]    # planar: the z = 1 plane only
+    end
+    h0=h
     d0=Lean.diagnostics(fields(h0);gamma);rows=String[];header=nothing;spectra_rows=String[];spectra_header=nothing
     for stamp in meta["frames"]
         file=get(stamp,"file",get(stamp,"final_file",nothing));file===nothing && continue

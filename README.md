@@ -13,8 +13,7 @@ Fifteen codes, 51 set-ups, about 5,900 runs, all from the same initial states an
 
 | Code | Method | Divergence control | Where |
 |---|---|---|---|
-| Tom Abel's GLM kernels (Julia) | finite volume | Dedner cleaning | H100, single and half precision |
-| Tom Abel's CT prototype | finite volume | constrained transport | H100 |
+| Tom Abel's GPU kernels (Julia), with a CT prototype | finite volume | Dedner cleaning; constrained transport in the prototype | H100, single and half precision |
 | AthenaK | finite volume | constrained transport | H100 |
 | AthenaPK | finite volume | Dedner cleaning | H100 |
 | Cholla | finite volume | constrained transport | H100 |
@@ -31,8 +30,8 @@ Fifteen codes, 51 set-ups, about 5,900 runs, all from the same initial states an
 | MHD-ALE (Tom Abel's fork) | moving-mesh finite elements | exact by construction | CPU |
 
 Most grid codes ran two set-ups: a textbook second-order one and the one their authors recommend for accuracy. The
-suite has 24 tests (17 planar, 7 in 3D) on grids of 32 to 512 cells a side, plus the Mach 9 decaying turbulence of
-Kritsuk et al. (2011) for every code, driven turbulence at Mach 3 to 50, and Tom Abel's nested grids against uniform
+suite has 24 tests (17 planar, 7 in 3D) on grids of 32 to 512 cells a side. One of them is the Mach 9 decaying
+turbulence of Kritsuk et al. (2011), which the codes with 3D MHD runs repeat. There is also driven turbulence at Mach 3 to 50, and Tom Abel's nested grids against uniform
 ones. Details: [codes](docs/codes.md), [tests](docs/tests.md).
 
 ## What came out
@@ -40,20 +39,21 @@ ones. Details: [codes](docs/codes.md), [tests](docs/tests.md).
 - **The Riemann solver matters more than the reconstruction** wherever the flow is not smooth. Within one code, HLLD
   instead of a two-wave solver reaches the same error on reconnection 13 to 65 times sooner, more than any change of
   reconstruction.
-- **GPUs win on time to accuracy, and single precision is often free.** The best GPU set-ups reach a standard accuracy
-  tens to thousands of times sooner than a CPU node. The fastest, RAMSES II's upwind-CT HLLD scheme, loses nothing in
-  single precision; high-order schemes hit a single-precision round-off floor.
-- **Mach 9 decaying turbulence.** The extra compressive power that two-wave solvers show near the grid scale is missing
-  vortical power. The recommended high-order set-ups of five codes fail this test; with its first-order flux correction
-  switched on, AthenaPK's finishes and is the least diffusive of all.
-- **Tom Abel's GLM kernels** are the fastest per cell update (about 2 × 10⁹ per second on one H100) and finish nearly
-  every run, but divergence cleaning leaks field into a field-free layer where CT codes do not.
+- **Time to accuracy.** The best GPU set-ups reach a standard accuracy tens to thousands of times sooner than a CPU
+  node. RAMSES II's upwind-CT HLLD scheme in single precision leads at the standard and looser targets, and AthenaPK's
+  PPM set-up on the smooth waves. The high-order schemes tested hit a single-precision round-off floor.
+- **Mach 9 decaying turbulence.** Relative to the reference, two-wave solvers keep less vortical than compressive power
+  near the grid scale. The recommended high-order set-ups of five codes fail this test with their default settings.
+  With first-order flux correction switched on, AthenaPK and AthenaK finish both seeds through 512³: AthenaPK is then the
+  least diffusive by the kinetic measure and AthenaK by the magnetic one.
+- **Tom Abel's GLM kernels** are the fastest per cell update (about 2 × 10⁹ per second on one H100), and the simplest
+  one finishes 139 of 140 runs. Divergence cleaning leaks field into a field-free layer where CT codes do not.
+- **First-order Alfven waves in Enzo's CT set-up and in Castro.** The error halves each time the time step is halved at
+  a fixed grid, which points to a first-order time-step error in these runs. The source in each code is not traced, and
+  Enzo behaves the same with either of two electric-field options.
 - **Faults found on the way**: RAMSES's turbulence driving (fixed in RAMSES II, open upstream as
   ramses-organisation/ramses#361), AthenaPK's density floor, MHD-ALE's projection tolerance, Castro's start-up check of
-  the initial field, and several in the GLM kernels and the CT prototype:
-  [issues found](docs/issues-found.md). Castro converges at first order on Alfven waves; the cause is not traced.
-- **Being rerun:** Enzo's CT set-up, which ran with a non-default electric field (`MHD_CT_Method` 2) and was first
-  order on Alfven waves; it is being rerun with the default.
+  the initial field, and several in the GLM kernels and the CT prototype: [issues found](docs/issues-found.md).
 
 ## Where things are
 

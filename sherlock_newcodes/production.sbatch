@@ -45,7 +45,7 @@ while IFS='|' read -r code variant test seed grids geometry; do
         fi
         "$venv/bin/python3" "$here/newcodes_run.py" "$code" "$variant" "$SWEEP_BUNDLE/configs/$test.toml" "$n" "$out" --exe "$exe" --mpi "$mpi" \
             --geometry "$geometry" --repeats 1 --seed "$seed" --resume --device "$(hostname)" --device-kind "$kind" < /dev/null; rc=$?
-        [[ $rc -eq 76 ]] && { echo "this job is being stopped; it will be requeued"; exit 1; }
+        [[ $rc -eq 76 ]] && { echo "this task stops here: $test N=$n seed $seed and what follows it are not done. Slurm requeues it only if it was preempted or lost its node; otherwise (an I/O error, say) find the cause in the code's log, then submit these lines again"; exit 1; }
         [[ $rc -ne 0 ]] && echo "   $test N=$n: exit code $rc (see its run.toml and the code's log)"
     done
 done < <(sed -n "${first},${last}p" "${NEWCODES_TASKS:?}")

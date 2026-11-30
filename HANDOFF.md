@@ -76,6 +76,10 @@ without trailers. Fetched to `newcodes_results/` (text records, plus `state_020.
   12:17, as it would on a stream that failed to open (inferred). Runs of the same array on other nodes wrote to $SCRATCH
   without errors in the same hour, so the fault was local to that node. The runner read both as killed and
   `production.sbatch` exits 1, which Slurm does not requeue (its message "it will be requeued" holds only for preemption).
+- *Settings audit (manuscript/settings_audit.md, not in git):* Enzo's source default for `MHD_CT_Method` is 2; only its
+  documentation says 3, so the entries below that call 3 the default are wrong. The 13 missing method-3 runs are on hold:
+  pilot the CT options first. The paper no longer calls the high-order set-ups the authors' recommendation. Not verified:
+  gPLUTO (GitLab refused).
 - *Enzo CT method 3 is incomplete:* 107 of 120 runs planned below 512³ (96 complete, 11 failed). Never run: decay seed 43
   at 64-256³, decay seed 44 at 32-256³, decay_supersonic seeds 42 and 43 at 64-256³. Nothing resubmitted.
 - *The 11 failures:* five are NaNs (blast_2d_b100 128/512, blast_3d_b100 128/256, blast_3d_b50 256). Six reached the suite's

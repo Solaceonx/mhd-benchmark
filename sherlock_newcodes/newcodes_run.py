@@ -52,9 +52,9 @@ X.VARIANTS["pluto"] = {
 }
 X.VARIANTS["enzo"] = {
     "dedner": dict(HydroMethod=4, RiemannSolver=1, ReconstructionMethod=0, cfl=0.3, divb="Dedner (Wang & Abel 2009), HLL, PLM, RK2"),
-    # MHD_CT_Method 3 = Enzo's default, the upwinded electric field of Gardiner & Stone (2005). The first production
-    # (2026-10-30) set 2, the Lax-Friedrichs-type field with a fixed dissipation speed (CT_AthenaDissipation 0.1): a
-    # resistivity proportional to the cell width, first order on the Alfven waves. Rerun 2026-11-23 (production.sh enzo-ct3).
+    # MHD_CT_Method: Enzo's source defaults to 2 (SetDefaultGlobalValues.C), its documentation says 3. The paper's runs
+    # (2026-10-30) used 2; this is 3, the rerun of 2026-11-23 (production.sh enzo-ct3), also first order on the Alfven waves.
+    # Enzo's own CT Orszag-Tang test uses method 1 with MUSCL-Hancock (ReconstructionMethod 6). Pilot before using either.
     "ct": dict(HydroMethod=6, RiemannSolver=6, ReconstructionMethod=0, MHD_CT_Method=3, cfl=0.3, divb="CT (Collins et al. 2010; upwind EMF, MHD_CT_Method 3), HLLD, PLM"),
 }
 

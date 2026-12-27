@@ -1,0 +1,11 @@
+# Periodic KH remapping pilot
+
+This experiment uses a private copy of the uniform KH screening build on Sherlock. The baseline stays unchanged. The patch applies only to the recorded solver source SHA-256. Run the build in a fresh directory alongside mhd-ale-validation in scratch. Save the parsable build job number in build.id and submit kh.sbatch with an afterok dependency on it. The build uses the existing MFEM installation and unchanged objects from build-abel-l2. Its 64² smoke test requires eight ranks, a successful transfer in each mode, positive native density and specific thermal energy in the corrected modes, and byte-identical sampled fields between stock and mode 0 at t = 0.1.
+
+Each full pilot uses the same projected initial state, eight MPI ranks, 64² grid, seed 42, ten-step maximum interval and t = 3. The three modes run serially. Check mode-0.json, mode-1.json and mode-2.json plus the raw mhdale.log files for verification.
+
+- Mode 0 uses the original transfers.
+- Mode 1 scales the transferred density to recover integrated mass, shifts each velocity component by the discrepancy in mass-weighted mean velocity and scales specific internal energy to recover total energy after recomputing kinetic and magnetic energy. Each transfer must preserve all four integrals to an absolute tolerance of 1e-10. These are global constraints. A local error can survive or be redistributed throughout the domain. Total energy conservation is imposed and cannot by itself establish accuracy.
+- Mode 2 also uses back-and-forth error compensation on the periodic 2D magnetic potential. With forward transfer F and reverse transfer R it computes F(A + (A − R(F(A)))/2). The mean-field correction precedes this step. Curl reconstruction and the background flux term are unchanged. The correction is unlimited and may cause overshoots. No magnetic energy target is imposed.
+
+Inspect both the signed sum and the sum of absolute magnetic energy changes across transfers, normalized to final native magnetic energy. Check density and magnetic vector relative L1 against restricted AthenaK 4096², mean flux, native divergence, positivity and wall time. Compare mode 1 to 0 for conservation and mode 2 to 1 for the magnetic correction. Treat the coarse-grid result as a pilot. Any promising variant needs a finer-grid test before a performance claim.

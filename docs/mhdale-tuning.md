@@ -23,7 +23,7 @@ Sherlock completed 50 of 53 main validation runs. Including one reused 128² boo
 | [Fadeev](#fadeev-island-motion) | Keep the stock control. No preferred setting yet. | The early rebound is resolved. No additional trial is scheduled. |
 | [Fast and slow waves](#slow-wave-decision-after-all-six-128²-trials) | Distortion trigger, viscosity off. Fast wave favors 4/3 at CFL 0.5. Slow wave favors 2/1 at CFL 0.25 in the diagnostic build. | [Check stock CFL trials](#slow-wave-physical-cfl-at-128²) before extending beyond these grids. |
 | [Rotor](#rotor-thermal-limiting-at-64²-and-128²) | Quadratic energy in the stock solver. Transfer-only limiting failed the 64² corner check. | Compare types 1 and 3 at 256² and check full limiting. |
-| [Blasts and current sheet](#physical-checks-before-ranking) | Withhold settings that fail positivity | For the B=50 blast, test the thermal limiter with conservative transfers. Keep current sheet separate. |
+| [Blasts and current sheet](#physical-checks-before-ranking) | Withhold settings that fail positivity | The [experimental global correction](#blast-with-global-transfer-constraints) improves energy conservation on the B=50 blast. The current sheet remains separate. |
 | [Tóth](#tóth-initialization-positivity-and-energy) | Withhold archived results that fail positivity. The balanced bilinear start with thermal limiting and global conservation passed at 64² and 128². | Compare constant and linear energy at 256². |
 | [Brio–Wu](#rotated-shock-initialization) | Degree 2/1 for aligned density accuracy per cost | For the diagonal jump, projection improved mean errors through 256² but increased the final peak normal-field error at 256². |
 | [Field loop](#planar-field-loop-and-magnetic-degree) and [GEM](#gem-flux-and-field-reversals) | Loop degree 4 for cost. Degree 10 minimized 64² translation error. GEM degree 6 reduced jumps at transfers. | Reassess cost after the remap CFL experiment. |
@@ -1097,3 +1097,20 @@ The [quarter-time histories](mhdale-fadeev-history.csv) resolve a rebound that i
 MHD-ALE reproduces the initial approach. Its peaks then separate again while the central flux difference remains nearly constant. RAMSES HLLD at the same grid size also rebounds. With no explicit resistivity, fitting the merger rate of one numerical reference could reward extra diffusion. Track the first minimum, rebound, flux change, energy drift and positivity separately.
 
 The prepared 64² pilot in `sherlock_mhdale/shear/islands.sbatch` crosses artificial viscosity on/off with a ten-step interval or a distortion threshold of 1.25. It ends at t = 3 with 13 outputs and a fresh eight-rank control. Verify the deployed binary hash and identical starting fields across all four before comparing. These trials were never submitted and are outside the publication scope.
+
+## Blast with global transfer constraints
+
+Sherlock job 57214360 finished the [six cases](mhdale-balanced-resume.csv) at 64² and 128². All three modes use the full thermal limiter and viscosity. Mode 0 is the limiter alone. Mode 1 rescales density, shifts velocity and rescales thermal energy to recover the preceding global mass, momentum and total energy at each transfer. Mode 2 adds backward and forward error compensation on the scalar magnetic potential. None is a stock solver setting.
+
+| Grid | Mode | Total energy drift | Final density error | Final magnetic error | Wall seconds on 8 ranks |
+|---|---|---|---|---|---|
+| 64² | 0 | +4.365% | 7.33% | 3.10% | 39 |
+| 64² | 1 | +0.00856% | 7.01% | 3.16% | 28 |
+| 64² | 2 | +0.00859% | 7.16% | 3.18% | 41 |
+| 128² | 0 | +3.879% | 5.55% | 2.12% | 220 |
+| 128² | 1 | +0.00300% | 5.35% | 2.09% | 220 |
+| 128² | 2 | +0.00306% | 5.38% | 2.09% | 347 |
+
+Use mode 1 for the experimental comparison. Mode 2 added cost and gave slightly higher unrounded field errors at both resolutions. Times are individual measurements. The 64² mode 0 control came from the original allocation with the same executable hash. At 128² the limiter alone accumulated 3.876 percentage points of drift during 31 transfers. Mode 1 reduced the net contribution from transfers to less than 10⁻¹² percentage points. The remaining drift arose between transfers. The reversal in the magnetic error change with resolution precludes claiming a systematic gain in accuracy.
+
+Run `python scripts/ale_final_checks.py balanced-resume` with the original and resumed archives. The checks match the initial states, executable and input specifications, compare the local scores to the batch report, and recompute density, pressure, mass, total energy and magnetic energy from all 66 saved fields. The thermal checks cover accepted steps and transfers on a 9 × 9 grid including element corners. Specific energy reached about 10⁻¹⁰ after limiting. This demonstrates positivity at the checked points with the limiter active. It does not certify every intermediate value. Errors use the restricted AthenaK 4096² final state at t = 0.01.

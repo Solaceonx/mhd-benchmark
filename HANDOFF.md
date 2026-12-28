@@ -4,6 +4,8 @@
 
 See [publication decisions](docs/mhdale-publication.md) and [run audit](docs/mhdale-paper-audit.csv). Preserve the original completion count of 76/77. Of those completions 28 fail the native energy check. The remaining runs give 7 hits on 10 eligible curves. The tuned viscosity-off result is a separate smooth KH comparison (main Figure 10). The original boost spectra use viscosity on. Avoid merging the baseline, projected, and tuning archives. The publication pass uses existing runs. Only a specific publication blocker would justify a new trial.
 
+Sherlock 57214360 passed all six [experimental blast checks](docs/mhdale-tuning.md#blast-with-global-transfer-constraints). At 128² total energy drift fell from +3.88% to +0.0030% with the global correction. Magnetic error moved in opposite directions at 64² and 128². This is in the supplement only. The published page includes both supplementary tables and all 23 figure captions. The clean archive rebuild reproduced both PDFs in text and layout. The [referee checks](docs/mhdale-publication.md#referee-checks-on-the-mhd-ale-comparison) give MHD-ALE 7, 6 and 5 of 10 targets for the three threshold setters.
+
 Written 2026-10-11 (late evening, Pacific) so the work can go on from another computer or with another assistant.
 Read this first, then `README.md` and `docs/` (codes, tests, results, issues found, Sherlock, notebook, data, status).
 

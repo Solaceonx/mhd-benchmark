@@ -22,7 +22,7 @@ Stock means a runtime option in the suite build with its documented fixes. Instr
 | Planar loop | Potential degree 4 for cost. Degree 10 minimizes the measured 64² translation error at substantially higher cost. |
 | GEM | Potential degree 4 for the 128² mean field error. Degree 6 best preserves the flux difference through transfers but takes almost four times the degree-3 runtime. |
 | Rotor | Quadratic specific energy with type-1 density bound passed the 64² and 128² checks. Do not substitute this for the failed suite points. |
-| Blasts, current sheet and Tóth | No accepted stock sequence for ranking. The experimental Tóth correction controls global integrals only. |
+| Blasts, current sheet and Tóth | No accepted stock sequence for ranking. The [blast](mhdale-tuning.md#blast-with-global-transfer-constraints) and Tóth corrections control global integrals only. |
 | Fadeev | Report approach and rebound. Neither numerical reference supplies an exact merger rate. No additional parameter trial is required. |
 | Compressive waves | Retain the archive for the fixed comparison. Use fluctuation errors for the separate CFL comparison. |
 

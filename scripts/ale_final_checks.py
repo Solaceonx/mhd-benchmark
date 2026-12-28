@@ -1,6 +1,7 @@
 """Recompute the final thermal and shock checks using existing Sherlock outputs."""
 from pathlib import Path
 import sys,csv,tomllib,math
+import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 DATA=ROOT/'newcodes_results'
 sys.path[:0]=[str(ROOT/'sherlock_mhdale'/d) for d in ('thermal','toth','')]
@@ -48,9 +49,58 @@ def check(campaign):
             for schedule in ('control','distortion'):yield fine.verify(root,order,schedule)
     else:raise ValueError(campaign)
 
+def verify_fields(root,row):
+    if 'mode' in row:
+        case=root/f"N{row['N']}/mode-{row['mode']}"
+    elif 'bound' in row:
+        case=root/f"b{row['bound']}"
+    else:
+        case=root/f"e{row['order']}-{row['schedule']}"
+    data=case/'data'
+    d=data/'mhdale_ale_l2_r1'
+    meta=balanced.v.load(d/'run.toml')
+    gamma,=[float(s.split()[1]) for s in (data/'ic.spec').read_text().splitlines() if s.startswith('gamma ')]
+    with (d/'diagnostics.csv').open() as f:
+        diagnostics=list(csv.DictReader(f))
+    for frame,sample in zip(meta['frames'],diagnostics,strict=True):
+        assert abs(frame['time']-float(sample['time']))<1e-10
+        u=balanced.v.state(d/frame['file'],meta['N'])
+        rho=u[...,0]
+        kinetic=np.sum(u[...,1:4]**2,axis=-1)/(2*rho)
+        magnetic=np.sum(u[...,5:8]**2,axis=-1)/2
+        pressure=(gamma-1)*(u[...,4]-kinetic-magnetic)
+        assert np.isfinite(pressure).all()
+        for field,value in [('rho_min',rho.min()),('pressure_min',pressure.min()),
+                            ('mass',rho.mean()),('energy',u[...,4].mean()),('magnetic',magnetic.mean())]:
+            assert math.isclose(value,float(sample[field]),rel_tol=1e-9,abs_tol=1e-11), (
+                case,frame['file'],field,value,sample[field])
+
+def compare_scores(campaign,results):
+    """Require a one-to-one match with the solver-side report, irrespective of run order."""
+    filename = {'balanced-resume':'scores.csv', 'rotor-edges-resume':'edges.csv',
+                'rotor-fine':'bounds.csv', 'toth-fine':'fine.csv'}[campaign]
+    with (DATA/('mhd-ale-'+campaign)/filename).open() as f:
+        saved=list(csv.DictReader(f))
+    keys=[k for k in ('N','mode','bound','order','schedule') if k in results[0]]
+    def index(rows):
+        by_key={tuple(str(row[k]) for k in keys):row for row in rows}
+        assert len(by_key)==len(rows), (campaign,'duplicate case')
+        return by_key
+    local,remote=index(results),index(saved)
+    assert local.keys()==remote.keys(), (campaign,local.keys() ^ remote.keys())
+    for key,row in local.items():
+        source=remote[key]
+        assert row.keys()==source.keys()
+        for field,value in row.items():
+            if str(value)==source[field]: continue
+            assert math.isclose(float(value),float(source[field]),rel_tol=1e-10,abs_tol=1e-13), (
+                campaign,key,field,value,source[field])
+
 def main(campaign):
     results=list(check(campaign))
+    compare_scores(campaign,results)
     for r in results:
+        verify_fields(DATA/('mhd-ale-'+campaign),r)
         assert all(math.isfinite(r[k]) for k in ('seconds','drift_pct','divB','pmin','rhomin'))
         print(campaign,*(r[k] for k in ('N','mode','bound','order','schedule','passes','drift_pct','magnetic_L1','closed_e','edge_e','edge_min_e') if k in r))
     with (ROOT/f'docs/mhdale-{campaign}.csv').open('w') as f:

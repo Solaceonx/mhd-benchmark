@@ -58,3 +58,13 @@ python scripts/check_ale_publication.py
 ```
 
 The manuscript source is maintained separately. Its build uses `scripts/manuscript_numbers.py`, then `make check` in the manuscript directory and `scripts/build_main_figures.py` from the repository root. The benchmark page uses `scripts/build_benchmark.py`.
+
+## Referee checks on the MHD-ALE comparison
+
+- **Does an exit code establish a usable solution?** No. The run audit separates completion from admissibility. Seven original runs would have escaped a screen based only on saved states. Table 2 and the robustness discussion distinguish these counts. Different native diagnostics across codes prevent interpreting them as comparative failure probabilities.
+- **Could the shear result reflect the reference or the output cadence?** Figure 10 uses the same five times for all eight setups. Replacing AthenaK with RAMSES keeps the magnetic and velocity leader at 256² and gives Athena++ the smallest density error. The 30-output average describes only the matched MHD-ALE pair. The 11.65% final magnetic error against AthenaK is larger than the 2.71% time average.
+- **Is the speed difference reproducible?** The 256² wall times are single observations on separate allocations. The repeated remap CFL measurements apply only to 64² and 128². A fixed step interval also changes the number of remaps when the viscosity switch changes the time step. The comparison measures the effect of that switch with the rest of the configuration fixed.
+- **Would a different accuracy threshold rescue the ranking?** The main rank requires at least ten eligible curves and hits on three quarters of them. MHD-ALE reaches seven of ten targets set by AthenaK, six set by Athena++ and five set by RAMSES. All three counts fall short. Across all 17 tests, the same three choices give 31, 31 and 30 ranked setups. The leading three are unchanged. Supplementary Table S2 asks a separate question about full coverage on fixed panels when the target changes by a factor of four.
+- **Can the smooth-flow preset be exported to shocks?** The evidence does not support this. The shock experiments keep viscosity enabled. The experimental corrections can restore integrated energy while changing local profiles. Their results remain outside the fixed comparison.
+
+The [threshold check](../scripts/check_cost_thresholds.py) recomputes the three threshold choices from the stored curves. The [publication check](../scripts/check_ale_publication.py) joins individual exclusions to both reference choices and verifies the matched shear ranking.

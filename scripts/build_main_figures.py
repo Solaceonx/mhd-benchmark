@@ -34,7 +34,7 @@ e = html.escape
 SYMBOLS = {"Delta": "Δ", "Omega": "Ω", "pm": "±", "times": "×", "to": "→", "K": "K11", "dagger": "†", "le": "≤", "ge": "≥",
            "langle": "⟨", "rangle": "⟩", "chi": "χ", "nabla": "∇", "cdot": "·", "circ": "°", "beta": "β", "pi": "π", "quad": "", "epsilon": "ε", "varepsilon": "ε", "sqrt": "√"}
 NUMBERS = ROOT/"manuscript"/"numbers.tex"
-SYMBOLS.update(nodata="…", ne="≠")
+SYMBOLS.update(nodata="…", ne="≠", star="⋆")
 BBL = ROOT/"manuscript"/"main.bbl"
 
 
@@ -106,7 +106,7 @@ def math(m):
     s = re.sub(r"\^\{([^}]*)\}", lambda x: "<sup>" + x.group(1) + "</sup>", s)
     s = re.sub(r"\^([^\s{<])", r"<sup>\1</sup>", s)
     s = re.sub(r"_\{([^}]*)\}", lambda x: "<sub>" + x.group(1) + "</sub>", s)
-    s = re.sub(r"_(\w)", r"<sub>\1</sub>", s)
+    s = re.sub(r"_([\w⋆])", r"<sub>\1</sub>", s)
     s = re.sub(r"\\mathrm\{([^}]*)\}|\\mathbf\{([^}]*)\}", lambda x: x.group(1) or x.group(2), s)
     return s.replace("{", "").replace("}", "")
 
@@ -143,23 +143,25 @@ def tex_html(cap, lab, bib, where="a caption"):
 
 def items():
     """The paper's figures and tables in its order: [("figure", number, stem, caption html) or ("table", number, html)]."""
-    tex, lab, bib = expand(TEX.read_text()), labels(), references();out = []
-    lab.update({"sup-"+k:v for k,v in re.findall(r"\\newlabel\{([^}]+)\}\{\{([^}]*)\}", AUX.with_name("supplement.aux").read_text())})
-    for kind, body in re.findall(r"\\begin\{(figure|deluxetable)\*?\}(.*?)\\end\{(?:figure|deluxetable)\*?\}", tex, re.S):
-        label = re.search(r"\\label\{([^}]+)\}", body).group(1)
-        if kind == "figure":
-            stem = re.search(r"\\includegraphics\[[^]]*\]\{([^}]+)\}", body).group(1).removesuffix(".pdf")
-            out.append(("figure", lab[label], stem, tex_html(args(body, "\\caption")[0][0], lab, bib)))
-        else:out.append(("table", lab[label], table_html(body, lab, bib, lab[label])))
-    supplement = TEX.with_name("supplement.tex").read_text()
+    main = labels()
     aux = AUX.with_name("supplement.aux").read_text()
-    sl = dict(re.findall(r"\\newlabel\{([^}]+)\}\{\{([^}]*)\}", aux))
-    sl.update({"main-"+k:v for k,v in lab.items()})
-    for body in re.findall(r"\\begin\{figure\*?\}(.*?)\\end\{figure\*?\}", supplement, re.S):
-        label = re.search(r"\\label\{([^}]+)\}", body)[1]
-        stem = re.search(r"\\includegraphics\[[^]]*\]\{([^}]+)\}", body)[1].removesuffix(".pdf")
-        cap = tex_html(expand(args(body, "\\caption")[0][0]), sl, bib, label)
-        out.append(("figure", sl[label], stem, cap))
+    supplement = dict(re.findall(r"\\newlabel\{([^}]+)\}\{\{([^}]*)\}", aux))
+    bib, out = references(), []
+    for path, own, other, prefix in (
+        (TEX, main, supplement, "sup-"),
+        (TEX.with_name("supplement.tex"), supplement, main, "main-"),
+    ):
+        lab = {**own, **{prefix+k: v for k, v in other.items()}}
+        tex = expand(path.read_text())
+        for kind, body in re.findall(r"\\begin\{(figure|deluxetable)\*?\}(.*?)\\end\{\1\*?\}", tex, re.S):
+            label = re.search(r"\\label\{([^}]+)\}", body)[1]
+            number = own[label]
+            if kind == "figure":
+                stem = re.search(r"\\includegraphics\[[^]]*\]\{([^}]+)\}", body)[1].removesuffix(".pdf")
+                cap = tex_html(args(body, "\\caption")[0][0], lab, bib, label)
+                out.append(("figure", number, stem, cap))
+            else:
+                out.append(("table", number, table_html(body, lab, bib, number)))
     return out
 
 
@@ -450,7 +452,8 @@ def main():
     for name in ("mhdale-kh-publication", "mhdale-kh-pairs", "mhdale-kh-remap-cost-128", "mhdale-paper-audit"):
         shutil.copyfile(ROOT/"docs"/(name+".csv"), MEDIA/(name+".csv"))
     ns = sum(str(f[1]).startswith("S") for f in figs)
-    count = f"{len(figs)-ns} figures · {len(tabs)} tables · {ns} supplementary figures"
+    nt = sum(str(t[1]).startswith("S") for t in tabs)
+    count = f"{len(figs)-ns} figures · {len(tabs)-nt} tables · Supplement ({ns} figures, {nt} tables)"
     head = (f'<div class="page-heading"><div><div class="eyebrow"><span>Main figures</span><span class="badge">{count}</span></div>'
             f'<h1>The figures and tables of the paper</h1></div></div>')
     registry = json.loads((SITE/"tests.json").read_text());page = dict(PAGE, status=count)
@@ -458,7 +461,7 @@ def main():
     (SITE/"tests.json").write_text(json.dumps(registry, ensure_ascii=False, indent=2) + "\n")
     body = ""
     for x in found:
-        if x[1]=="S1":body+='<h2 id="supplement">Supplementary figures</h2>'
+        if x[1] == "S1" and x[0] == "table":body+='<h2 id="supplement">Supplementary figures and tables</h2>'
         if x[0] == "figure" and x[2] in ("convergence_waves","work_precision"):
             anchor="analysis-02-convergence" if x[2]=="convergence_waves" else "analysis-03-cost"
             body+=f'<span id="{anchor}"></span>'

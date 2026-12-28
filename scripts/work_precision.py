@@ -144,6 +144,10 @@ def curves(sw, test, kind):
     for g in d["diagnostics"]:
         r = runs.get((g["method"], g["N"]))
         if g.get("seed", 42) != 42 or not g.get("errors") or not r or r["status"] != "complete" or not r.get("finite_complete"):continue
+        # Cached diagnostics can predate the native remap audit.
+        if g["method"] == "mhdale_ale":
+            from ale_paper_audit import eligible
+            if not eligible("baseline", test, g["N"]):continue
         err = g["errors"][-1]["values"].get(f"{kind}_relative_L1");meta = meta_of(sw, test, g["method"], g["N"])
         steps, mcs = meta.get("steps"), meta.get("million_cell_steps_per_second")
         if not err or not steps or not mcs:continue

@@ -527,6 +527,9 @@ def endpoint_errors(test, n, kind):
     finished = {(r["method"], r["N"]) for r in d.get("runs", []) if r.get("seed", 42) == 42 and r.get("status") == "complete"}
     for e in d.get("diagnostics", []):
         if e.get("N") != n or e.get("seed", 42) != 42 or (e["method"], n) not in finished:continue
+        if e["method"] == "mhdale_ale":
+            from ale_paper_audit import eligible
+            if not eligible("baseline", test, n):continue
         errs = [x for x in (e.get("errors") or []) if x.get("values", {}).get(key) is not None]
         if errs and abs(errs[-1]["time"] - tend) <= 1e-3*max(1.0, tend) and np.isfinite(errs[-1]["values"][key]) and errs[-1]["values"][key] > 0:
             out[e["method"]] = float(errs[-1]["values"][key])

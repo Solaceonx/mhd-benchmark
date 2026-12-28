@@ -36,7 +36,20 @@ On uniform KH with viscosity off, use remap CFL 0.4 for the tested 64² and 128�
 
 ![Magnetic error in uniform KH at 256²](mhdale-kh-publication.png)
 
-Run from the project root with Python 3.12 or newer, NumPy, SciPy and Matplotlib. The original archives are required to regenerate individual field errors. The publication plot can be rebuilt from the committed CSVs alone. The program checks agreement between the 30-output and five-output samples where they overlap. The five times are 0.6, 1.2, 1.8, 2.4 and 3.0. At each time sum the magnitudes of the magnetic vector differences and divide by the sum of the magnitudes of the restricted reference field, then average the five ratios. Both 4096² references are restricted as conserved variables. Times in the KH table are wall seconds on eight MPI ranks. The plotted fixed-grid ordering is independent of the suite model of cost on 128 CPU cores.
+### Rebuild Figure 10 from published measurements
+
+From the repository root with Python 3.12, NumPy and Matplotlib, run
+
+```sh
+mkdir -p paper_figures
+python scripts/ale_paper_kh.py
+```
+
+The [plot script](../scripts/ale_paper_kh.py) reads the [matched fields](mhdale-kh-sparse.csv) and [full MHD-ALE histories](mhdale-kh-grid-pressure.csv). It writes `paper_figures/ale_kh.pdf`, the PNG above and the CSV of measurements and ranks. These inputs let readers check the averages and rankings without downloading the simulations. Across the three grids and two references there are 48 setup comparisons. Each has five-time means for density, velocity and magnetic field. The two MHD-ALE settings also have 30-time means. The program checks agreement between the 30-output and five-output samples where they overlap. The five times are 0.6, 1.2, 1.8, 2.4 and 3.0. At each time sum the magnitudes of the magnetic vector differences and divide by the sum of the magnitudes of the restricted reference field, then average the five ratios. Both 4096² references are restricted as conserved variables. Times in the KH table are wall seconds on eight MPI ranks. The plotted fixed-grid ordering is independent of the suite model of cost on 128 CPU cores.
+
+### Recompute from simulation archives
+
+The following steps require the original archives and SciPy in addition to the figure dependencies. For the boost comparison in Supplementary Figure S7, see the [eight- and sixteen-rank measurements](mhdale-boost-repeat.csv) and [analysis script](../scripts/ale_boost_repeat.py).
 
 ```sh
 python scripts/ale_paper_audit.py

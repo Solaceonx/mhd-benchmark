@@ -1070,7 +1070,16 @@ The [local checks](../scripts/ale_wave_viscosity.py) recompute native mass, save
 
 ## Physical time step and remap frequency on KH
 
-At 256² without viscosity, the last output at t = 3 has pressure residual RMS 0.01496, of which 0.01403 is in modes above N/4. The corresponding 128² values are 0.01329 and 0.01139. Because halving CFL suppressed transverse noise on the slow wave, [job 57227971](../sherlock_mhdale/shear/kh_step.sbatch) checks the same idea on smooth KH. Use the 128² baseline with viscosity off, physical CFL 0.5 and a ten-step interval. Add the other three combinations of CFL 0.25 or 0.5 and intervals 10 or 20. The two intervals help separate step-size effects from changes in the number of transfers. Hold remap CFL at 0.1. Run after 57227919.
+[Job 57227971](../sherlock_mhdale/shear/kh_step.sbatch) and the original eight-rank control give four combinations at 128² with viscosity off and remap CFL 0.1. All four passed the physical checks. The [measurements](mhdale-kh-step.csv) use the mean relative magnetic vector error across 30 outputs. The [analysis](../scripts/ale_shear_trials.py) verifies the accepted steps between remaps, the input and executable hashes, and agreement with the batch report.
+
+| Physical CFL | Interval in steps | Remaps | Error vs AthenaK | Error vs RAMSES | Total energy drift | Wall seconds |
+|---|---|---|---|---|---|---|
+| 0.50 | 10 | 370 | 6.594% | 6.539% | −0.00538% | 2516 |
+| 0.25 | 20 | 370 | 6.600% | 6.545% | −0.01146% | 3106 |
+| 0.25 | 10 | 738 | 6.165% | 6.092% | −0.03001% | 3347 |
+| 0.50 | 20 | 197 | 7.373% | 7.332% | −0.01436% | 2560 |
+
+Keep CFL 0.5 and a ten-step interval for the cost and energy balance. CFL 0.25 with ten steps minimizes magnetic and velocity errors, but takes 33% longer in these single timings and increases the magnitude of the energy drift by a factor of 5.6. At 370 remaps the magnetic errors agree to 0.007 percentage points with either reference. Equal counts need not imply identical transfer times. The smaller CFL did not reproduce the large accuracy gains seen on the compressive waves.
 
 ## Tóth with balanced starts and global transfer constraints
 

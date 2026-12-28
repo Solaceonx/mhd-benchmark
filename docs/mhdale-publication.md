@@ -15,7 +15,7 @@ Stock means a runtime option in the suite build with its documented fixes. Instr
 | Problem | Choice and limit of the evidence |
 |---|---|
 | Entropy | Limited projection, degree 4/3, distortion trigger at ratio 1.25. The 64² and 128² timing repeats support this choice. |
-| Uniform KH | Limited projection, degree 2/1, viscosity off, physical CFL 0.5 and remap every ten steps for the matched comparison through 256². |
+| Uniform KH | Limited projection, degree 2/1, viscosity off, physical CFL 0.5 and remap every ten steps for the matched comparison through 256². At 128², [halving CFL](mhdale-kh-step.csv) with that interval improved field accuracy but cost 33% more time and increased absolute energy drift. |
 | Boosted and localized KH | Same smooth-flow preset through 128². The boost check is a frame comparison. The localized final error is still large. |
 | Orszag–Tang | Retain viscosity. Twenty steps minimizes fixed-grid errors at 256². Distortion gives lower energy drift and lower estimated matched-error cost. |
 | Aligned and rotated Brio–Wu | Degree 2/1 for aligned density per cost. Projection improves mean errors for the rotated tube but increases the peak normal-field discrepancy at 256². |

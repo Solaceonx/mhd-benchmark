@@ -22,9 +22,13 @@ def inputs():
             directory=kh.RESULTS/'mhd-ale-kh-step'
             if (directory/'measurements.csv').exists():
                 with (directory/'measurements.csv').open() as f:rows=list(csv.DictReader(f))
+                assert tuple(row['case'] for row in rows)==kh_step.cases
                 for row in rows:
                     tag=row['case']
                     stats=kh_step.check(directory,tag)
+                    for key,value in stats.items():
+                        if str(value)!=row[key]:
+                            np.testing.assert_allclose(float(value),float(row[key]),rtol=1e-9,atol=1e-12)
                     yield test,n,tag,directory/tag/'data',stats
             continue
         directory=kh.RESULTS/'mhd-ale-sensor-power'
@@ -82,6 +86,13 @@ def study():
 
 if __name__=='__main__':
     rows=list(study())
+    subset=[r for r in rows if r['test']=='kh_uniform' and r['N']==128]
+    if any(r['case'] in kh_step.cases for r in subset):
+        assert len(subset)==12 and all(r['valid'] for r in subset)
+        with (kh.ROOT/'docs/mhdale-kh-step.csv').open('w') as f:
+            w=csv.DictWriter(f,fieldnames=subset[0],lineterminator='\n')
+            w.writeheader()
+            w.writerows(subset)
     with (kh.ROOT/'docs/mhdale-shear-trials.csv').open('w') as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0]))
         w.writeheader()

@@ -449,7 +449,7 @@ def main():
         shutil.copyfile(pdf, MEDIA/f"{stem}.pdf")
         # a fixed width in pixels, so the column-width figures are as sharp as the full-width ones (150 dpi gave them ~500 px)
         subprocess.run(["pdftoppm", "-scale-to-x", "2400", "-scale-to-y", "-1", "-png", "-singlefile", str(pdf), str(MEDIA/stem)], check=True)
-    for name in ("mhdale-kh-publication", "mhdale-kh-pairs", "mhdale-kh-remap-cost-128", "mhdale-paper-audit"):
+    for name in ("mhdale-kh-publication", "mhdale-kh-pairs", "mhdale-kh-remap-cost-128", "mhdale-paper-audit", "mhdale-boost-repeat"):
         shutil.copyfile(ROOT/"docs"/(name+".csv"), MEDIA/(name+".csv"))
     ns = sum(str(f[1]).startswith("S") for f in figs)
     nt = sum(str(t[1]).startswith("S") for t in tabs)
@@ -483,6 +483,13 @@ def main():
                      '<a href="media/main-figures/mhdale-kh-pairs.csv">128² boost check</a> · '
                      '<a href="media/main-figures/mhdale-kh-remap-cost-128.csv">128² remap timings</a> · '
                      '<a href="media/main-figures/mhdale-paper-audit.csv">Run audit</a></div></aside>')
+        if x[0] == "figure" and x[2] == "kh_frame_spectra":
+            body += ('<aside class="card"><div class="ref-body"><b>How closely do the fields agree?</b> '
+                     'At 256² the 16-rank MHD-ALE pair shown here differed by 40.4% in the magnetic vector field. '
+                     'An eight-rank repeat retained 98.9% of the unboosted magnetic energy, yet the fields differed '
+                     'by 46.6%. At each point we take the magnitude of the vector difference, then divide the sum '
+                     'by the sum of the unboosted field magnitudes. The unboosted fields differed by 8.6% across '
+                     'allocations. <a href="media/main-figures/mhdale-boost-repeat.csv">Paired measurements</a></div></aside>')
         if x[0] == "figure" and x[2] == "enzo_2d":
             body += ('<aside class="card"><div class="ref-body"><b>Follow-up on Orszag–Tang at 128².</b> '
                      'With faster Dedner cleaning, Enzo gained 6.87% in total energy. To land on the output at t = 0.425, '

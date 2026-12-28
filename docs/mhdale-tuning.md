@@ -4,7 +4,7 @@
 
 ## December 27, 2026 snapshot
 
-Sherlock completed 50 of 53 main validation runs. Including one reused 128² boosted KH control gives 51 results. Of these, 33 passed the checks and 18 flagged nonpositive values in rotor or blast runs. See the [validation table](mhdale-validation-progress.csv) for individual outcomes. Separate tuning experiments are still running.
+Sherlock completed 51 of 53 main validation runs. Including one reused 128² boosted KH control gives 52 results. Of these, 34 passed the checks and 18 flagged nonpositive values in rotor or blast runs. See the [validation table](mhdale-validation-progress.csv) for individual outcomes. Separate tuning experiments are still running.
 
 **Uniform KH at 256².** Against AthenaK, switching off artificial viscosity reduced mean magnetic relative L1 from 32.25% to 2.71%. RAMSES gave 32.25% and 2.49%. Density, velocity and magnetic errors were lower at every one of the 30 post-start times with either reference. Both stock runs used the same eight-rank configuration and a ten-step remap interval. Elapsed times were 33,300 s with viscosity and 24,922 s without, a 25.2% reduction in separate allocations. The absolute total energy drift fell from 0.0114% to 0.0027%. See the [full checks](#completed-256²-uniform-kh-with-stock-viscosity-off) for late-time errors, sampling and the corrected comparison. This recommendation applies to smooth uniform KH.
 
@@ -260,7 +260,11 @@ The [original uniform KH pairs](mhdale-boost-check.csv) use 4, 8 and 16 MPI rank
 
 At 256² the magnetic L1 difference grows from 2.07% at t = 1.2 to 9.31% at 1.8, 17.80% at 2.4 and 40.39% at 3. The boost only slightly changes the final discrepancy versus AthenaK (0.921 to 0.956). Integral and spectral agreement can coexist with substantial changes in the field pattern.
 
-At 64² the original four-rank and validation eight-rank unboosted runs have the same executable, options and input hash. Their final magnetic L1 difference is 4.69%, comparable to the 5.00% change under the boost at four ranks. This single difference is a reproducibility check. It does not estimate statistical uncertainty or isolate the effect of MPI layout from node differences. Check the upcoming eight-rank pair at 256² before assigning its full discrepancy to the boost.
+At 64² the original four-rank and validation eight-rank unboosted runs have the same executable, options and input hash. Their final magnetic L1 difference is 4.69%, comparable to the 5.00% change under the boost at four ranks. This single difference is a reproducibility check. It does not estimate statistical uncertainty or isolate the effect of MPI layout from node differences. The new eight-rank comparison provides a second check at 256².
+
+[Job 57108399_50 and the matching unboosted control](mhdale-boost-repeat.csv) both passed the native and sampled checks. At t = 3 the magnetic energy ratio was 0.98894, but the fractional magnetic vector difference was 46.56% (18.22% after averaging the fields to 32²). The eight-rank runs took 18,495 steps with the boost and 18,633 without. The corresponding remap counts were 1,849 and 1,863. The discrepancy against AthenaK was 94.85% with the boost and 92.47% without. These are the viscosity-on controls.
+
+[Comparing the same flow across allocations](../scripts/ale_boost_repeat.py), the eight-rank field differs from the 16-rank field by 8.60% without the boost and 21.95% with it. The latter comparison also changes the checkpoint build. The within-pair differences (46.56% and 40.39%) are larger than either cross-allocation difference. Avoid interpreting their exact sizes as a deterministic boost penalty.
 
 The 256² difference is present before the original timeout. On Sherlock, bytewise comparison of the uninterrupted attempt in mhd-results-instability with the completed retry in mhd-ale-kh256-22dec found exact agreement for all 28 common native frames (0 through 27), all 17,380 recorded steps up to t = 2.7914419165972886 and the full common magnetic audit prefix. The retry restored at steps 10, 5010, 10010 and 15010, all within that interval. The native and converted fields also match after rounding to single precision at the six stored times. These checks rule out a restart discontinuity as the source of the early divergence. An uninterrupted final frame is unavailable.
 

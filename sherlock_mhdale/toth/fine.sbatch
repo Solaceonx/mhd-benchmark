@@ -22,6 +22,10 @@ cd "$here"
 sha256sum -c inputs.sha256
 prior="$SCRATCH/mhd-ale-toth-conserve"
 (cd "$prior" && sha256sum -c inputs.sha256 && sha256sum -c built.sha256)
+# Stage scripts/ale_toth_initial.py alongside fine.py and include it in inputs.sha256.
+# The older conservation bundle lacks the nodal velocity helper.
+test -f "$here/ale_toth_initial.py"
+python3 -c 'from fine import nodal; assert nodal(256, "stock").shape == (128, 3, 3)'
 unset ABEL_IC_ORDER ABEL_ELEM_CELLS ABEL_POINT_VALUES ABEL_SHOCK_PROJECTION ABEL_POSITIVE_FIT
 export ABEL_LIMIT_HEAT=1 ABEL_TOTH_V=2 ABEL_TOTH_HEAT=1 ABEL_CONSERVE=1
 failed=0

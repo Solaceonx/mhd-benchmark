@@ -8,10 +8,11 @@ The [validation snapshot](docs/mhdale-validation-progress.csv) covers 52 of the 
 
 **KH time-step checks are complete.** [Job 57227971](docs/mhdale-kh-step.csv) passed all three trials. Keep physical CFL 0.5 and ten steps for the matched comparison. At 128² two settings gave 370 remaps and mean magnetic errors within 0.007 percentage points using either reference.
 
+**Tóth is closed.** The scoring import failed after postprocessing on 57230776. Recomputing from saved data with the current helper verified [all four runs](docs/mhdale-toth-fine.csv). Keep the linear-energy ten-step variant in the experimental discussion only.
+
 **Remaining checks after retrieval**
 
 - For the last boosted KH row (57108399_52), run [validation scoring](scripts/ale_validation_progress.py) and [the paired comparison](scripts/ale_boost_validation.py). Verify all 54 cases including the reused control, and 45 matched post-start measurements. Compare the results with 57108401. Native energy failures override the batch summary.
-- For Tóth (57230776), run `python scripts/ale_final_checks.py toth-fine` for both energy orders and schedules. This solver is experimental.
 - For the degree and viscosity study (57110193 and 57110194), [verify all 24 cases](scripts/ale_factor_checks.py) including four reused controls. Record the effects on accuracy and cost before closing the recommendations.
 
 See [publication decisions](docs/mhdale-publication.md) and [run audit](docs/mhdale-paper-audit.csv). Preserve the original completion count of 76/77. Of those completions 28 fail the native energy check. The remaining runs give 7 hits on 10 eligible curves. The tuned viscosity-off result is a separate smooth KH comparison (main Figure 10). The original boost spectra use viscosity on. Avoid merging the baseline, projected, and tuning archives. The publication pass uses existing runs. Only a specific publication blocker would justify a new trial.

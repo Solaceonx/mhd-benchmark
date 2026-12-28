@@ -26,7 +26,7 @@ Sherlock completed 52 of 53 main validation runs. Including one reused 128² boo
 | [Fast and slow waves](#matched-wave-comparison-at-128²) | Accuracy through 128² favors degree 4/3 at CFL 0.25, distortion trigger and viscosity off. | The 256² fast wave used CFL 0.5 only. Avoid extrapolating the CFL 0.25 result. |
 | [Rotor](#rotor-thermal-limiting-at-64²-and-128²) | Quadratic energy in the stock solver. Transfer-only limiting failed at all three grid sizes. Full limiting passed. | Use [type 3 with quadratic energy](#quadratic-rotor-density-bounds-through-256²) for the larger density margin. |
 | [Blasts and current sheet](#physical-checks-before-ranking) | Withhold settings that fail positivity | The [experimental global correction](#blast-with-global-transfer-constraints) improves energy conservation on the B=50 blast. The current sheet remains separate. |
-| [Tóth](#tóth-initialization-positivity-and-energy) | Withhold archived results that fail positivity. The balanced bilinear start with thermal limiting and global conservation passed at 64² and 128². | Compare constant and linear energy at 256². |
+| [Tóth](#tóth-initialization-positivity-and-energy) | Withhold archived results that fail positivity. The balanced bilinear start with thermal limiting and global conservation passed at 64² and 128². | At 256² prefer linear specific energy and ten-step remaps within the modified solver. |
 | [Brio–Wu](#rotated-shock-initialization) | Degree 2/1 for aligned density accuracy per cost | For the diagonal jump, projection improved mean errors through 256² but increased the final peak normal-field error at 256². |
 | [Field loop](#planar-field-loop-and-magnetic-degree) and [GEM](#gem-flux-and-field-reversals) | Loop degree 4 for cost. Degree 10 minimized 64² translation error. GEM degree 6 reduced jumps at transfers. | Reassess cost after the remap CFL experiment. |
 
@@ -1087,7 +1087,19 @@ The [heat trials](mhdale-toth-heat.csv) restored the kinetic energy lost by inte
 
 With the same start and limiter, [global mass, momentum and total energy correction at transfers](mhdale-toth-conserve.csv) reduced that drift to +0.0271%. Absolute sampled final momentum along the shock normal fell from 0.00397 to 0.000056. Mean density and magnetic errors against AthenaK fell from 0.08610 and 0.05980 to 0.08568 and 0.05927. With constant specific energy the corrected run had mean density error 0.08163, magnetic error 0.05965 and +0.0492% energy drift. Minimum specific energy on the closed grid was 1.50 for constant energy and about 10⁻¹⁰ for linear energy. Athena++ agreed on the ordering. Without the global correction constant energy had smaller errors but lost 3.52% total energy.
 
-[Job 57230776](../sherlock_mhdale/toth/fine.sbatch) follows 57227971 and checks both energy degrees at 256² with ten-step and distortion-triggered remapping. All use the same experimental binary, bilinear balanced start, thermal limiting and global correction. These constraints apply to integrals. They do not guarantee local conservation or accuracy.
+[Job 57230776](../sherlock_mhdale/toth/fine.sbatch) finished all four 256² simulations and postprocessed the fields. Its scoring step imported an older copy of the initial-condition helper without the nodal velocity function. No batch scores were available. We used the [current checker](../scripts/ale_final_checks.py) with `python scripts/ale_final_checks.py toth-fine` to recover [all four results](mhdale-toth-fine.csv). For future deployments stage `scripts/ale_toth_initial.py` beside `fine.py` and include it in the input manifest. The batch script now checks that import before any evolution.
+
+The runs used the same experimental binary, a balanced bilinear start, thermal limiting and global correction. All passed the logged positivity and remap budget checks. The initial total energy agreed with the independent quadrature prediction within 10⁻⁹. Field errors below average outputs 2, 4, 6, 8 and 10. Comparisons within this table share the same times. The 128² means above use all ten post-start outputs.
+
+| Specific energy | Schedule | Remaps | Magnetic error vs AthenaK | Magnetic error vs Athena++ | Energy drift | Seconds |
+|---|---|---|---|---|---|---|
+| Linear | Ten steps | 24 | 3.429% | 3.421% | +0.0230% | 876 |
+| Linear | Distortion | 42 | 3.617% | 3.610% | +0.0445% | 824 |
+| Constant | Ten steps | 24 | 3.760% | 3.753% | +0.0512% | 748 |
+| Constant | Distortion | 44 | 3.913% | 3.906% | +0.0894% | 728 |
+
+Use linear energy and ten-step remaps for accuracy in this experimental comparison. This was the slowest run and reached the thermal floor of about 10⁻¹⁰. Both constant-energy runs kept minimum specific energy near 1.5. Neither global conservation nor positivity at the sampled points certifies local accuracy. No experimental run replaces an excluded baseline.
+
 
 
 ## Matched wave comparison at 128²

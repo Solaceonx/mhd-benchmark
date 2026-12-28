@@ -125,7 +125,17 @@ def compare_scores(campaign,results):
     """Require a one-to-one match with the solver-side report, irrespective of run order."""
     filename = {'balanced-resume':'scores.csv', 'rotor-edges-resume':'edges.csv',
                 'rotor-fine':'bounds.csv', 'toth-fine':'fine.csv'}[campaign]
-    with (DATA/('mhd-ale-'+campaign)/filename).open() as f:
+    root=DATA/('mhd-ale-'+campaign)
+    if campaign=='toth-fine' and not (root/filename).exists():
+        # The legacy job completed postprocessing but imported the older
+        # interpolation module before it could write any score rows.
+        log=(root/'budget-57230776.log').read_text()
+        assert log.count("ImportError: cannot import name 'nodal' from 'ale_toth_initial'")==4
+        assert log.count('postprocessed mhdale_ale_l2_r1')==4
+        assert len(results)==4
+        print('57230776: recomputing from fields and native logs, no batch scores available')
+        return
+    with (root/filename).open() as f:
         saved=list(csv.DictReader(f))
     keys=[k for k in ('N','mode','bound','order','schedule') if k in results[0]]
     def index(rows):
@@ -142,11 +152,34 @@ def compare_scores(campaign,results):
             assert math.isclose(float(value),float(source[field]),rel_tol=1e-10,abs_tol=1e-13), (
                 campaign,key,field,value,source[field])
 
+def toth_errors(row):
+    d=DATA/f"mhd-ale-toth-fine/e{row['order']}-{row['schedule']}/data/mhdale_ale_l2_r1"
+    v=balanced.v
+    m=v.load(d/'run.toml')
+    row['N']=256
+    for code,size in (('athenak',4096),('athenapp',2048)):
+        ref=DATA/f'mhd-results-moretests/toth-{code}-reference-reference-N{size}-s42/data/{code}_reference_r1'
+        meta=v.load(ref/'run.toml')
+        assert meta['status']=='complete' and meta['postprocessed'] and meta['N']==size
+        assert meta['test']=='toth' and meta['seed']==42 and meta['gamma']==m['gamma']==5/3
+        history=[]
+        for f,r in zip(m['frames'],meta['frames'],strict=True):
+            assert abs(f['time']-r['time'])<1e-11
+            if f['frame'] not in (2,4,6,8,10):continue
+            u=v.state(d/f['file'],256)
+            b=v.state(ref/r['restricted']['256'],256)
+            history.append(v.errors(u,b))
+        assert len(history)==5
+        for key in history[0]:
+            row[code+'_mean_'+key]=np.mean([x[key] for x in history])
+            row[code+'_final_'+key]=history[-1][key]
+
 def main(campaign):
     results=list(check(campaign))
     compare_scores(campaign,results)
     for r in results:
         verify_fields(DATA/('mhd-ale-'+campaign),r)
+        if campaign=='toth-fine':toth_errors(r)
         assert all(math.isfinite(r[k]) for k in ('seconds','drift_pct','divB','pmin','rhomin'))
         print(campaign,*(r[k] for k in ('N','mode','bound','order','schedule','passes','drift_pct','magnetic_L1','closed_e','edge_e','edge_min_e') if k in r))
     with (ROOT/f'docs/mhdale-{campaign}.csv').open('w') as f:

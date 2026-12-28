@@ -5,7 +5,9 @@ import sys
 import hashlib
 import numpy as np
 here=Path(__file__).resolve().parent
-sys.path.insert(0,str(here.parent/'mhd-ale-toth-conserve'))
+# Keep this job's ale_toth_initial.py ahead of the earlier interpolation helper.
+sys.path[:0]=[str(here),str(here.parent/'mhd-ale-toth-conserve')]
+from ale_toth_initial import nodal
 from check import read_audit,interpolate,v
 from energy import deficits
 
@@ -41,7 +43,6 @@ def verify(root,order,schedule):
     energy=np.array([float(r['total_energy']) for r in rows])
     # Check the compensation against the known represented velocity, including
     # the smooth return layer, without subtracting fields from another rank layout.
-    from ale_toth_initial import nodal
     mass=np.array([[4,2,-1],[2,16,2],[-1,2,4]],float)/30
     velocity=nodal(n,'bilinear')
     kinetic=.5*np.mean(np.sum(velocity*(mass@velocity@mass),axis=(1,2)))

@@ -21,7 +21,7 @@ Sherlock completed 51 of 53 main validation runs. Including one reused 128² boo
 | [Localized KH](#localized-kh-at-256²-with-full-viscosity) | Distortion for mean errors at 128² and 256² with viscosity on | With viscosity off, ten steps reduced the 128² mean error from 69.2% to 13.6%. |
 | [Orszag–Tang](#orszagtang-at-256²) | Twenty steps for field errors, distortion for energy | At 128² use CFL 0.7 for twenty steps and 0.5 for distortion. Verify at 256² before extending. |
 | [Fadeev](#fadeev-island-motion) | Keep the stock control. No preferred setting yet. | The early rebound is resolved. No additional trial is scheduled. |
-| [Fast and slow waves](#slow-wave-decision-after-all-six-128²-trials) | Distortion trigger, viscosity off. Fast wave favors 4/3 at CFL 0.5. Slow wave favors 2/1 at CFL 0.25 in the diagnostic build. | [Check stock CFL trials](#slow-wave-physical-cfl-at-128²) before extending beyond these grids. |
+| [Fast and slow waves](#slow-wave-decision-after-all-six-128²-trials) | Distortion trigger. At 256² on the fast wave, use 2/1 with viscosity at CFL 0.5. Slow wave favors 2/1 without viscosity at CFL 0.25 in the diagnostic build. | [Check stock CFL trials](#slow-wave-physical-cfl-at-128²) before extending beyond these grids. |
 | [Rotor](#rotor-thermal-limiting-at-64²-and-128²) | Quadratic energy in the stock solver. Transfer-only limiting failed at all three grid sizes. Full limiting passed. | Use [type 3 with quadratic energy](#quadratic-rotor-density-bounds-through-256²) for the larger density margin. |
 | [Blasts and current sheet](#physical-checks-before-ranking) | Withhold settings that fail positivity | The [experimental global correction](#blast-with-global-transfer-constraints) improves energy conservation on the B=50 blast. The current sheet remains separate. |
 | [Tóth](#tóth-initialization-positivity-and-energy) | Withhold archived results that fail positivity. The balanced bilinear start with thermal limiting and global conservation passed at 64² and 128². | Compare constant and linear energy at 256². |
@@ -1132,3 +1132,20 @@ Sherlock job 57214360 finished the [six cases](mhdale-balanced-resume.csv) at 64
 Use mode 1 for the experimental comparison. Mode 2 added cost and gave slightly higher unrounded field errors at both resolutions. Times are individual measurements. The 64² mode 0 control came from the original allocation with the same executable hash. At 128² the limiter alone accumulated 3.876 percentage points of drift during 31 transfers. Mode 1 reduced the net contribution from transfers to less than 10⁻¹² percentage points. The remaining drift arose between transfers. The reversal in the magnetic error change with resolution precludes claiming a systematic gain in accuracy.
 
 Run `python scripts/ale_final_checks.py balanced-resume` with the original and resumed archives. The checks match the initial states, executable and input specifications, compare the local scores to the batch report, and recompute density, pressure, mass, total energy and magnetic energy from all 66 saved fields. The thermal checks cover accepted steps and transfers on a 9 × 9 grid including element corners. Specific energy reached about 10⁻¹⁰ after limiting. This demonstrates positivity at the checked points with the limiter active. It does not certify every intermediate value. Errors use the restricted AthenaK 4096² final state at t = 0.01.
+
+## Fast wave through 256² at CFL 0.5
+
+All four [256² trials](mhdale-wave-summary.csv) in 57226164 finished with positive sampled density and pressure and passed the native checks. The [matched comparison](mhdale-fast-wave-matched.csv) uses the same five times on every grid, at 20%, 40%, 60%, 80% and 100% of one period. Errors below are means of relative L1 errors normalized by the analytic fluctuation in each field after subtracting its spatial mean. The numerator includes any error in the mean.
+
+| Degree | Viscosity | Density | Velocity | Magnetic field | Pressure | Wall seconds on 8 ranks |
+|---|---|---|---|---|---|---|
+| 2/1 | on | 4.29% | 4.43% | 4.32% | 4.27% | 578 |
+| 2/1 | off | 7.20% | 8.21% | 6.45% | 4.34% | 245 |
+| 4/3 | on | 4.24% | 4.38% | 4.27% | 4.22% | 1013 |
+| 4/3 | off | 6.57% | 3.86% | 4.38% | 5.14% | 678 |
+
+At 256² and CFL 0.5 choose degree 2/1 with viscosity for the balance of error and cost. Degree 4/3 with viscosity gave the lowest density, magnetic and pressure errors but took 75% longer. Without viscosity, degree 4/3 gave the smallest velocity error. Its mean magnetic error was 3.85%, 4.33% and 4.38% on 64², 128² and 256². Its advantage on the coarser grids did not persist. These measurements do not predict performance at other time steps.
+
+Each output sampled 4,194,304 points. Across 44 outputs no cell was empty, no point was counted twice and at least 62 of 64 points per cell were present. The largest number missing was 183. The [sampling check](../scripts/ale_wave_fields.py) sums the largest magnetic residuals in as many cells as there are missing samples at each matched time. Even attributing all of those residuals to missed samples would remove at most 0.062 percentage points from any five-time mean at 256². This bounds the measured contribution in potentially affected cells. It cannot reconstruct the missing values or measure other projection errors.
+
+Recompute with `python scripts/ale_waves.py` and `python scripts/ale_wave_fields.py`. Keep the native frame metadata alongside the saved fields.

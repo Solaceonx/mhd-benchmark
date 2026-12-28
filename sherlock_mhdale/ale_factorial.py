@@ -6,6 +6,9 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parent
+if __name__ == 'ale_factorial' and ROOT.name == 'sherlock_mhdale':
+    # Reuse the deployed evaluator on the locally retrieved archives.
+    ROOT = ROOT.parent/'newcodes_results/mhd-ale-factors'
 BASE = ROOT.parent/'mhd-ale-validation'
 sys.path.insert(0, str(BASE))
 import validation as v

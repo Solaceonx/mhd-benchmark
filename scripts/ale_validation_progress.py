@@ -75,6 +75,30 @@ def score(test,n,label):
         row['boost_B_L1_N32']=v.errors(coarse(a),coarse(b))['magnetic_L1']
     return row
 
+def compare_report(rows):
+    """Check all numerical batch results and account for the legacy control lookup."""
+    with (v.HERE/'summary.csv').open() as f:
+        remote=list(csv.DictReader(f))
+    keyed={(r['test'],int(r['N']),r['label']):r for r in remote}
+    assert len(remote)==len(keyed)==len(rows)==54
+    missing=[]
+    for row in rows:
+        key=row['test'],row['N'],row['case']
+        saved=keyed.pop(key)
+        if saved['status'].startswith('FileNotFoundError'):
+            assert key[:2]==('kh_boosted',128) and row['status']=='ok'
+            missing.append(key)
+            continue
+        assert saved['status']==('ok' if min(row['pmin'],row['rhomin'])>0 else 'nonpositive sampled state')
+        for k,value in saved.items():
+            if k in ('test','N','label','status'):continue
+            if k.startswith('boost_') and key[0]!='kh_boosted':
+                assert not value
+                continue
+            np.testing.assert_allclose(row[k],float(value),rtol=1e-9,atol=1e-12,err_msg=str((key,k)))
+    assert not keyed and len(missing) in (0,3)
+    print('Batch rows matched',len(rows)-len(missing),'locally recovered',missing)
+
 def main():
     rows=[]
     for n in (64,128,256):
@@ -87,6 +111,7 @@ def main():
                 row=score(test,n,label)
                 rows.append(row)
                 print(test,n,label,row['status'],*(round(row[k],6) for k in ('seconds','density_L1','magnetic_L1','drift_pct','pmin')))
+    if (v.HERE/'summary.csv').exists():compare_report(rows)
     if rows:
         with (kh.ROOT/'docs/mhdale-validation-progress.csv').open('w') as f:
             w=csv.DictWriter(f,fieldnames=list(dict.fromkeys(k for r in rows for k in r)))

@@ -150,7 +150,10 @@ def report():
                 rows.append(row)
                 try:
                     spec=verify(data,label)
-                    if spec!=load(HERE/'results/control'/folder(test,n)/'environment.toml')['spec_sha256']:
+                    baseline=HERE/'results/control'
+                    if (test,n)==('kh_boosted',128):
+                        baseline=SCRATCH/'mhd-results-instability'
+                    if spec!=load(baseline/folder(test,n)/'environment.toml')['spec_sha256']:
                         raise ValueError('initial conditions differ')
                     checks,a=inspect(data,test,n)
                     refname='kh_uniform' if test=='kh_boosted' else test

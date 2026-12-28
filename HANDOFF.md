@@ -2,7 +2,7 @@
 
 ## MHD-ALE publication update, 2026-12-28
 
-The [validation snapshot](docs/mhdale-validation-progress.csv) covers 52 of the 53 array tasks plus one reused control. Of 53 distinct results, 35 passed and 18 failed physical checks on the rotor and magnetized blast. The outstanding row in this snapshot is boosted KH at 256² with a 20-step interval. Keep this campaign separate from the main scorecard.
+All 53 Sherlock validation tasks finished. With the reused 128² boosted KH control, [36 of 54 cases passed](docs/mhdale-validation-progress.csv). All nine rotor and nine magnetized blast cases failed physical checks. Job 57108401 matched the local measurements on 51 rows. Its three missing scores came from a wrong path for the reused control. We corrected the lookup and recovered all three from saved data. The [45 paired outputs](docs/mhdale-boost-validation.csv) show why integrated magnetic energy alone is insufficient. The 256² twenty-step pair agreed within 1.5% in energy but differed by 63.9% in the field at t = 3. Keep these trials separate from the main scorecard.
 
 **Wave checks are complete.** Sherlock job 57227919 returned an error because the degree 4/3 driver repeats the Courant number in its order metadata. The corrected validator checked all 16 new simulations and eight controls. The [matched measurements](docs/mhdale-wave-cfl.csv) support degree 4/3 at CFL 0.25 without viscosity through 128² on smooth compressive waves. At 128² the slow-wave remap count dropped from 217 to zero when CFL fell from 0.5 to 0.25. The 256² fast-wave runs tested only CFL 0.5. Keep the targeted results outside the fixed rankings.
 
@@ -10,10 +10,7 @@ The [validation snapshot](docs/mhdale-validation-progress.csv) covers 52 of the 
 
 **Tóth is closed.** The scoring import failed after postprocessing on 57230776. Recomputing from saved data with the current helper verified [all four runs](docs/mhdale-toth-fine.csv). Keep the linear-energy ten-step variant in the experimental discussion only.
 
-**Remaining checks after retrieval**
-
-- For the last boosted KH row (57108399_52), run [validation scoring](scripts/ale_validation_progress.py) and [the paired comparison](scripts/ale_boost_validation.py). Verify all 54 cases including the reused control, and 45 matched post-start measurements. Compare the results with 57108401. Native energy failures override the batch summary.
-- For the degree and viscosity study (57110193 and 57110194), [verify all 24 cases](scripts/ale_factor_checks.py) including four reused controls. Record the effects on accuracy and cost before closing the recommendations.
+**Separate follow-up.** At 11:29 PST, 16 of 20 tasks in 57110193 had finished. Two were running and two queued. These magnetic potential degree and viscosity trials are outside the frozen paper comparison. After 57110194 finishes, [verify all 24 cases](scripts/ale_factor_checks.py) including four reused controls before making any further recommendation.
 
 See [publication decisions](docs/mhdale-publication.md) and [run audit](docs/mhdale-paper-audit.csv). Preserve the original completion count of 76/77. Of those completions 28 fail the native energy check. The remaining runs give 7 hits on 10 eligible curves. The tuned viscosity-off result is a separate smooth KH comparison (main Figure 10). The original boost spectra use viscosity on. Avoid merging the baseline, projected, and tuning archives. The publication pass uses existing runs. Only a specific publication blocker would justify a new trial.
 

@@ -8,6 +8,10 @@ The [run audit](mhdale-paper-audit.csv) identifies the exact campaign, variant a
 
 We count a completion once, even if the physical checks exclude it from accuracy and cost. A run needs positive density and specific energy before and after each recorded remap, finite outputs and positive sampled pressure and density. Comparisons against a setup's own finest grid require an eligible pair. The suite preset supplies ten cost curves and reaches seven targets. It misses the three-quarter coverage requirement and has no aggregate rank. The 512² rotor is a single accepted point, so it cannot determine a convergence order.
 
+## Independent validation of the remap schedules
+
+The [validation set](mhdale-validation-progress.csv) covers six problems, three grids and three schedules with viscosity enabled. All 54 cases completed including one reused control. All 18 rotor and magnetized blast cases failed positivity checks. The other 36 passed. In the [paired shear measurements](mhdale-boost-validation.csv) at 256² and t = 3, the twenty-step schedule gave a boosted to unboosted magnetic energy ratio of 1.015 and a relative magnetic field difference of 0.639. This eight-rank comparison is separate from the repeat in Figure S7. Reproduce the checks with `scripts/ale_validation_progress.py` and `scripts/ale_boost_validation.py` using the retained validation archive with the reused control in the local control tree.
+
 ## Settings by problem
 
 Stock means a runtime option in the suite build with its documented fixes. Instrumented builds that only add diagnostics are identified separately. We exclude new limiting, fitting, viscosity-sensor and global transfer algorithms from suite rankings.

@@ -14,6 +14,8 @@ Sherlock completed all 53 validation runs. With one reused 128² boosted KH cont
 
 **Boosted KH at 256².** With viscosity on, the distortion trigger reduced the remap count from 1,849 to 232 relative to the ten-step control. At t = 3 the magnetic error against AthenaK dropped from 94.85% to 86.94%, while the magnetic difference from each schedule’s own unboosted pair rose from 46.56% to 56.97%. Total magnetic energy relative to the unboosted case was 98.89% and 100.63%, respectively. The twenty-step run gave 87.19% error against AthenaK, 63.87% frame difference and a magnetic energy ratio of 1.0148. See the [paired measurements](mhdale-boost-validation.csv). Close agreement in integrated energy does not guarantee a close match in the field pattern.
 
+**Final potential degree check.** All [24 cases](mhdale-factor-checks.csv) passed. At 128² with ten-step remaps and viscosity off, moving from degree 3 to 4 reduced the mean magnetic error by 42.4% for the planar loop and 5.9% for uniform KH. The corresponding time ratios were 1.21 and 2.60. See the [definitions and decisions](mhdale-publication.md#magnetic-potential-degree). This completes the tuning campaign.
+
 ## Settings evaluated during tuning
 
 | Problem | Current choice | What would change it |

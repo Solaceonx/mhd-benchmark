@@ -19,16 +19,29 @@ Stock means a runtime option in the suite build with its documented fixes. Instr
 | Problem | Choice and limit of the evidence |
 |---|---|
 | Entropy | Limited projection, degree 4/3, distortion trigger at ratio 1.25. The 64² and 128² timing repeats support this choice. |
-| Uniform KH | Limited projection, degree 2/1, viscosity off, physical CFL 0.5 and remap every ten steps for the matched comparison through 256². At 128², [halving CFL](mhdale-kh-step.csv) with that interval improved field accuracy but cost 33% more time and increased absolute energy drift. |
+| Uniform KH | Limited projection, degree 2/1, potential degree 3, viscosity off, physical CFL 0.5 and remap every ten steps for the matched comparison through 256². At 128², [halving CFL](mhdale-kh-step.csv) with that interval improved field accuracy but cost 33% more time and increased absolute energy drift. |
 | Boosted and localized KH | Same smooth-flow preset through 128². The boost check is a frame comparison. The localized final error is still large. |
 | Orszag–Tang | Retain viscosity. Twenty steps minimizes fixed-grid errors at 256². Distortion gives lower energy drift and lower estimated matched-error cost. |
 | Aligned and rotated Brio–Wu | Degree 2/1 for aligned density per cost. Projection improves mean errors for the rotated tube but increases the peak normal-field discrepancy at 256². |
-| Planar loop | Potential degree 4 for cost. Degree 10 minimizes the measured 64² translation error at substantially higher cost. |
+| Planar loop | Potential degree 4 without viscosity for the tested smooth translation through 128². Degree 10 minimizes the measured 64² translation error at substantially higher cost. |
 | GEM | Potential degree 4 for the 128² mean field error. Degree 6 best preserves the flux difference through transfers but takes almost four times the degree-3 runtime. |
 | Rotor | Use quadratic specific energy and the [type-3 density bound](mhdale-tuning.md#quadratic-rotor-density-bounds-through-256²). It kept the minimum checked density above 0.50 through 256² with a small density error penalty. The [experimental thermal limiter](mhdale-rotor-edges-resume.csv) passed at all three grids only when applied after both steps and transfers. Keep these results separate from the fixed suite. |
 | Blasts, current sheet and Tóth | No accepted stock sequence for ranking. The [blast](mhdale-tuning.md#blast-with-global-transfer-constraints) and [Tóth](mhdale-toth-fine.csv) corrections control global integrals only. At 256² the experimental Tóth comparison favors linear specific energy and ten-step remaps for accuracy. |
 | Fadeev | Report approach and rebound. Neither numerical reference supplies an exact merger rate. No additional parameter trial is required. |
 | Compressive waves | For accuracy through 128² use degree 4/3, CFL 0.25, distortion trigger and viscosity off. Degree 2/1 at CFL 0.4 is faster at 128². The [CFL comparison](mhdale-wave-cfl.csv) uses errors relative to wave fluctuations. |
+
+## Magnetic potential degree
+
+The [24 cases](mhdale-factor-checks.csv) vary the magnetic potential degree separately from the degree 2/1 fluid elements. All passed the recorded checks. The timings below are single observations on eight ranks. With viscosity off and ten-step remaps at 128², changing potential degree 3 to 4 gave the following results.
+
+| Test and magnetic error measure | Degree 3 | Degree 4 | Elapsed time ratio, 4 over 3 |
+|---|---:|---:|---:|
+| Planar loop, 20 post-start outputs against the translated continuous field | 0.474% | 0.273% | 1.21 |
+| Uniform KH, five post-start outputs against AthenaK | 9.35% | 8.80% | 2.60 |
+
+The loop improvement includes a smaller initial projection error. See the [translation histories](mhdale-loop-translation.csv). On KH the gain at 64² with the same settings was only 0.5% relative for 2.20 times the elapsed time. Degree 4 is an accuracy option on the tested grids. We retain degree 3 for the 256² KH comparison, where this sweep did not test degree 4.
+
+Run [the verification script](../scripts/ale_factor_checks.py) with the original factor and validation archives and the KH references. It matches all scheduler measurements and checks native positivity and mean magnetic flux. The CSV's `pareto` column uses final errors and wall time. For the loop its endpoint comparison uses the discrete CT field. The table above uses time averages, excluding initialization.
 
 ## Timing check
 

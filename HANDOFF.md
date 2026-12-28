@@ -10,7 +10,7 @@ All 53 Sherlock validation tasks finished. With the reused 128² boosted KH cont
 
 **Tóth is closed.** The scoring import failed after postprocessing on 57230776. Recomputing from saved data with the current helper verified [all four runs](docs/mhdale-toth-fine.csv). Keep the linear-energy ten-step variant in the experimental discussion only.
 
-**Separate follow-up.** At 11:29 PST, 16 of 20 tasks in 57110193 had finished. Two were running and two queued. These magnetic potential degree and viscosity trials are outside the frozen paper comparison. After 57110194 finishes, [verify all 24 cases](scripts/ale_factor_checks.py) including four reused controls before making any further recommendation.
+**All MHD-ALE validation is closed.** The 20 runs in 57110193 and four reused controls passed, with [all 24 scores](docs/mhdale-factor-checks.csv) verified against 57110194. Keep potential degree 3 for uniform KH at the measured cost and degree 4 for the planar loop. The supplement reports the matched 128² tradeoff. No further runs are planned.
 
 See [publication decisions](docs/mhdale-publication.md) and [run audit](docs/mhdale-paper-audit.csv). Preserve the original completion count of 76/77. Of those completions 28 fail the native energy check. The remaining runs give 7 hits on 10 eligible curves. The tuned viscosity-off result is a separate smooth KH comparison (main Figure 10). The original boost spectra use viscosity on. Avoid merging the baseline, projected, and tuning archives. The publication pass uses existing runs. Only a specific publication blocker would justify a new trial.
 

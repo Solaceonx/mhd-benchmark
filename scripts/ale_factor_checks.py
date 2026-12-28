@@ -53,7 +53,8 @@ def main():
     for local,saved in zip(rows,remote,strict=True):
         for key in ('test','N','mode','degree','viscosity','spec'):
             assert str(local[key])==saved[key]
-        for key in ('magnetic_L1','density_L1','seconds','drift_pct','divB'):
+        assert local['status']==saved['status']=='ok'
+        for key in saved.keys()-{'test','N','mode','degree','viscosity','spec','status','pareto'}:
             assert math.isclose(local[key],float(saved[key]),rel_tol=1e-9,abs_tol=1e-12)
         group=[r for r in rows if (r['test'],r['N'])==(local['test'],local['N'])]
         assert len({r['spec'] for r in group})==1
@@ -62,6 +63,7 @@ def main():
         local['pareto']=local['status']=='ok' and not any(
             r['status']=='ok' and all(r[k]<=local[k] for k in keys) and any(r[k]<local[k] for k in keys)
             for r in group)
+        assert str(local['pareto'])==saved['pareto']
     with (kh.ROOT/'docs/mhdale-factor-checks.csv').open('w') as f:
         w=csv.DictWriter(f,fieldnames=list(dict.fromkeys(k for r in rows for k in r)),lineterminator='\n')
         w.writeheader()

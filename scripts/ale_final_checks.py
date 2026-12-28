@@ -49,6 +49,25 @@ def check(campaign):
             for schedule in ('control','distortion'):yield fine.verify(root,order,schedule)
     else:raise ValueError(campaign)
 
+def rotor_state(d,i):
+    path=d/f'output/abel_frame_{i:03d}.bin'
+    info=dict(s.split(None,1) for s in path.with_suffix('.txt').read_text().splitlines() if s)
+    assert int(info['n'])==256 and int(info['frame'])==i and int(info['cells_empty'])==0
+    assert abs(float(info['time'])-.01*i)<1e-10
+    u=np.fromfile(path,dtype='<f8').reshape((256,256,9),order='F')
+    assert np.isfinite(u).all()
+    for j,key in enumerate(('mean_rho','mean_mx','mean_my','mean_mz','mean_E','mean_Bx','mean_By','mean_Bz')):
+        assert abs(u[...,j].mean()-float(info[key]))<1e-9
+    return u.astype('<f4').astype(float),int(info['steps'])
+
+def rotor_target(i):
+    d=ROOT/'sweep_results/rotor-athenak-reference-reference-N4096-s42/data/athenak_reference_r1'
+    frame=balanced.v.load(d/'run.toml')['frames'][i]
+    assert abs(frame['time']-.01*i)<1e-10
+    a,b=[balanced.v.state(d/frame['restricted'][str(n)],n) for n in (128,256)]
+    np.testing.assert_allclose(a,b.reshape(128,2,128,2,9).mean((1,3)),rtol=0,atol=2e-6)
+    return b
+
 def verify_fields(root,row):
     if 'mode' in row:
         case=root/f"N{row['N']}/mode-{row['mode']}"
@@ -63,6 +82,7 @@ def verify_fields(root,row):
     with (d/'diagnostics.csv').open() as f:
         diagnostics=list(csv.DictReader(f))
     stride=(len(diagnostics)-1)//5 if meta['N']==256 else 1
+    history=[]
     for i,(frame,sample) in enumerate(zip(meta['frames'],diagnostics,strict=True)):
         assert frame['frame']==int(sample['frame'])==i
         assert frame['steps']==int(sample['steps'])
@@ -72,8 +92,20 @@ def verify_fields(root,row):
         if i%stride:
             # The 256² postprocessor measures every output and keeps six states.
             assert frame.get('measured_then_deleted') and 'file' not in frame
-            continue
-        u=balanced.v.state(d/frame['file'],meta['N'])
+            if 'bound' not in row:continue
+        if 'bound' in row:
+            u,steps=rotor_state(d,i)
+            assert steps==frame['steps']
+            if 'file' in frame:
+                np.testing.assert_array_equal(u,balanced.v.state(d/frame['file'],256))
+            target=rotor_target(i)
+            if i:
+                vel=u[...,1:4]/u[...,:1]
+                ref=target[...,1:4]/target[...,:1]
+                history.append(dict(**balanced.v.errors(u,target),
+                    velocity_L1=np.linalg.norm(vel-ref,axis=2).sum()/np.linalg.norm(ref,axis=2).sum()))
+        else:
+            u=balanced.v.state(d/frame['file'],meta['N'])
         rho=u[...,0]
         kinetic=np.sum(u[...,1:4]**2,axis=-1)/(2*rho)
         magnetic=np.sum(u[...,5:8]**2,axis=-1)/2
@@ -82,7 +114,12 @@ def verify_fields(root,row):
         for field,value in [('rho_min',rho.min()),('pressure_min',pressure.min()),
                             ('mass',rho.mean()),('energy',u[...,4].mean()),('magnetic',magnetic.mean())]:
             assert math.isclose(value,float(sample[field]),rel_tol=1e-9,abs_tol=1e-11), (
-                case,frame['file'],field,value,sample[field])
+                case,i,field,value,sample[field])
+    if 'bound' in row:
+        assert len(history)==15
+        for k in ('density_L1','magnetic_L1'):
+            assert math.isclose(history[-1][k],row[k],rel_tol=1e-10)
+        row.update({'mean_'+k:np.mean([r[k] for r in history]) for k in history[0]})
 
 def compare_scores(campaign,results):
     """Require a one-to-one match with the solver-side report, irrespective of run order."""

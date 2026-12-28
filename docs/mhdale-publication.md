@@ -21,7 +21,7 @@ Stock means a runtime option in the suite build with its documented fixes. Instr
 | Aligned and rotated Brio–Wu | Degree 2/1 for aligned density per cost. Projection improves mean errors for the rotated tube but increases the peak normal-field discrepancy at 256². |
 | Planar loop | Potential degree 4 for cost. Degree 10 minimizes the measured 64² translation error at substantially higher cost. |
 | GEM | Potential degree 4 for the 128² mean field error. Degree 6 best preserves the flux difference through transfers but takes almost four times the degree-3 runtime. |
-| Rotor | Quadratic specific energy with type-1 density bound passed the 64² and 128² checks. The [experimental thermal limiter](mhdale-rotor-edges-resume.csv) passed at all three grids only when applied after both steps and transfers. Keep these results separate from the fixed suite. |
+| Rotor | Use quadratic specific energy and the [type-3 density bound](mhdale-tuning.md#quadratic-rotor-density-bounds-through-256²). It kept the minimum checked density above 0.50 through 256² with a small density error penalty. The [experimental thermal limiter](mhdale-rotor-edges-resume.csv) passed at all three grids only when applied after both steps and transfers. Keep these results separate from the fixed suite. |
 | Blasts, current sheet and Tóth | No accepted stock sequence for ranking. The [blast](mhdale-tuning.md#blast-with-global-transfer-constraints) and Tóth corrections control global integrals only. |
 | Fadeev | Report approach and rebound. Neither numerical reference supplies an exact merger rate. No additional parameter trial is required. |
 | Compressive waves | Retain the archive for the fixed comparison. Use fluctuation errors for the separate CFL comparison. |

@@ -6,6 +6,8 @@ See [publication decisions](docs/mhdale-publication.md) and [run audit](docs/mhd
 
 Sherlock 57214360 passed all six [experimental blast checks](docs/mhdale-tuning.md#blast-with-global-transfer-constraints). At 128² total energy drift fell from +3.88% to +0.0030% with the global correction. Magnetic error moved in opposite directions at 64² and 128². This is in the supplement only. The published page includes both supplementary tables and all 23 figure captions. The clean archive rebuild reproduced both PDFs in text and layout. The [referee checks](docs/mhdale-publication.md#referee-checks-on-the-mhd-ale-comparison) give MHD-ALE 7, 6 and 5 of 10 targets for the three threshold setters.
 
+The [rotor comparison](docs/mhdale-rotor-fine.csv) is closed. Use quadratic specific energy and type-3 density bounds for targeted work. Type 3 kept the minimum checked density above 0.50 across 64²–256². The [separate experimental limiter](docs/mhdale-rotor-edges-resume.csv) failed at every resolution when applied only during transfers. Both findings are in the supplement. No main-suite substitution.
+
 Written 2026-10-11 (late evening, Pacific) so the work can go on from another computer or with another assistant.
 Read this first, then `README.md` and `docs/` (codes, tests, results, issues found, Sherlock, notebook, data, status).
 

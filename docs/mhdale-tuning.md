@@ -22,7 +22,7 @@ Sherlock completed 50 of 53 main validation runs. Including one reused 128² boo
 | [Orszag–Tang](#orszagtang-at-256²) | Twenty steps for field errors, distortion for energy | At 128² use CFL 0.7 for twenty steps and 0.5 for distortion. Verify at 256² before extending. |
 | [Fadeev](#fadeev-island-motion) | Keep the stock control. No preferred setting yet. | The early rebound is resolved. No additional trial is scheduled. |
 | [Fast and slow waves](#slow-wave-decision-after-all-six-128²-trials) | Distortion trigger, viscosity off. Fast wave favors 4/3 at CFL 0.5. Slow wave favors 2/1 at CFL 0.25 in the diagnostic build. | [Check stock CFL trials](#slow-wave-physical-cfl-at-128²) before extending beyond these grids. |
-| [Rotor](#rotor-thermal-limiting-at-64²-and-128²) | Quadratic energy in the stock solver. Transfer-only limiting failed at all three grid sizes. Full limiting passed. | Compare stock types 1 and 3 at 256². |
+| [Rotor](#rotor-thermal-limiting-at-64²-and-128²) | Quadratic energy in the stock solver. Transfer-only limiting failed at all three grid sizes. Full limiting passed. | Use [type 3 with quadratic energy](#quadratic-rotor-density-bounds-through-256²) for the larger density margin. |
 | [Blasts and current sheet](#physical-checks-before-ranking) | Withhold settings that fail positivity | The [experimental global correction](#blast-with-global-transfer-constraints) improves energy conservation on the B=50 blast. The current sheet remains separate. |
 | [Tóth](#tóth-initialization-positivity-and-energy) | Withhold archived results that fail positivity. The balanced bilinear start with thermal limiting and global conservation passed at 64² and 128². | Compare constant and linear energy at 256². |
 | [Brio–Wu](#rotated-shock-initialization) | Degree 2/1 for aligned density accuracy per cost | For the diagonal jump, projection improved mean errors through 256² but increased the final peak normal-field error at 256². |
@@ -1000,9 +1000,19 @@ Jobs 57132104 and 57136741 stopped after the first 64² solves. The study driver
 
 Jobs 57214360 and 57214365 follow 57214237. Both use the resume option in fresh directories, verify the original build and inputs, and check the completed 64² runs before continuing with the remaining trials. The rotor check triggers full limiting whenever transfer-only limiting fails.
 
-## Quadratic rotor density bounds at 64² and 128²
+## Quadratic rotor density bounds through 256²
 
-[Job 57142536](mhdale-rotor-bounds.csv) reproduced every saved state and native magnetic audit from the instrumented type-1 control with the stock executable. All six configurations passed the sampled checks. At both grids the positivity-only bound (type 1) minimized mean density, velocity and magnetic errors over 15 times. Its minimum closed-grid density fell below 4 × 10⁻¹³. Type 3 raised this minimum to 0.600 at 64² and 0.578 at 128². At 128², changing type 1 to 3 increased mean magnetic error from 0.01530 to 0.01562 and total energy drift from +0.211% to +0.249%. Type 2 yielded a larger minimum density (0.681) but a mean magnetic error of 0.01768 and drift of +0.887%. [Job 57218917](../sherlock_mhdale/thermal/rotor_fine.sbatch) follows 57214365 and checks types 1 and 3 on the same instrumented binary at 256².
+[Job 57142536](mhdale-rotor-bounds.csv) reproduced every saved state and native magnetic audit from the instrumented type-1 control with the stock executable. All six configurations passed the sampled checks. At both grids the positivity-only bound (type 1) minimized mean density, velocity and magnetic errors over 15 times. Its minimum closed-grid density fell below 4 × 10⁻¹³. Type 3 raised this minimum to 0.600 at 64² and 0.578 at 128². At 128², changing type 1 to 3 increased mean magnetic error from 0.01530 to 0.01562 and total energy drift from +0.211% to +0.249%. Type 2 yielded a larger minimum density (0.681) but a mean magnetic error of 0.01768 and drift of +0.887%.
+
+[Job 57218917](mhdale-rotor-fine.csv) tested the same two density bounds at 256² on eight ranks. Both runs used the same executable with diagnostics enabled and thermal limiting disabled. Both passed the closed-grid checks. The original transferred fields at 16 times matched all six retained single-precision snapshots per run after rounding. The [analysis](../scripts/ale_final_checks.py) recomputes the mean of 15 post-start relative L1 errors against AthenaK at 4096², from t = 0.01 to 0.15. Run `python scripts/ale_final_checks.py rotor-fine` with the native outputs and restricted references available.
+
+| Density bound | Minimum density inside elements | Mean density error | Mean magnetic error | Mean velocity error | Energy drift | Steps | Wall seconds |
+|---|---|---|---|---|---|---|---|
+| 1 | 1.59 × 10⁻¹² | 3.432% | 0.8515% | 9.064% | +0.0862% | 688 | 2096 |
+| 3 | 0.507 | 3.452% | 0.8499% | 9.038% | +0.0826% | 578 | 1956 |
+
+Use quadratic specific energy and type 3 (`-ok 2 -ot 2 -or 1 -oa 3 -bpt 3`) for the targeted rotor comparison. Keep the ten-step remap schedule, viscosity and physical CFL 0.5. Type 1 has lower mean density error at every grid and lower mean magnetic error at the two coarser grids. Type 3 maintains a minimum checked density above 0.50 at all three resolutions while changing mean magnetic error by less than 3% relative to type 1. Density minima are sampled on the closed grid inside elements. A single timing per setting cannot establish a repeatable speed difference. Both cases reported at most one missing sample with no empty cells.
+
 
 ## Rotated Brio–Wu at 256²
 

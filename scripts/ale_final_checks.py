@@ -62,8 +62,17 @@ def verify_fields(root,row):
     gamma,=[float(s.split()[1]) for s in (data/'ic.spec').read_text().splitlines() if s.startswith('gamma ')]
     with (d/'diagnostics.csv').open() as f:
         diagnostics=list(csv.DictReader(f))
-    for frame,sample in zip(meta['frames'],diagnostics,strict=True):
+    stride=(len(diagnostics)-1)//5 if meta['N']==256 else 1
+    for i,(frame,sample) in enumerate(zip(meta['frames'],diagnostics,strict=True)):
+        assert frame['frame']==int(sample['frame'])==i
+        assert frame['steps']==int(sample['steps'])
         assert abs(frame['time']-float(sample['time']))<1e-10
+        for key in ('mass','energy','magnetic','rho_min','pressure_min'):
+            assert math.isfinite(float(sample[key]))
+        if i%stride:
+            # The 256² postprocessor measures every output and keeps six states.
+            assert frame.get('measured_then_deleted') and 'file' not in frame
+            continue
         u=balanced.v.state(d/frame['file'],meta['N'])
         rho=u[...,0]
         kinetic=np.sum(u[...,1:4]**2,axis=-1)/(2*rho)

@@ -2,15 +2,17 @@
 
 [Publication decisions](mhdale-publication.md) · [Measured runs](mhdale-tuning.csv) · [Native energy budgets](mhdale-remap-budget.md)
 
-## December 27, 2026 snapshot
+## December 28, 2026 snapshot
 
-Sherlock completed 51 of 53 main validation runs. Including one reused 128² boosted KH control gives 52 results. Of these, 34 passed the checks and 18 flagged nonpositive values in rotor or blast runs. See the [validation table](mhdale-validation-progress.csv) for individual outcomes. Separate tuning experiments are still running.
+Sherlock completed 52 of 53 main validation runs. Including one reused 128² boosted KH control gives 53 results. Of these, 35 passed the checks and 18 flagged nonpositive values in rotor or blast runs. See the [validation table](mhdale-validation-progress.csv) for individual outcomes. Separate tuning experiments are still running.
 
 **Uniform KH at 256².** Against AthenaK, switching off artificial viscosity reduced mean magnetic relative L1 from 32.25% to 2.71%. RAMSES gave 32.25% and 2.49%. Density, velocity and magnetic errors were lower at every one of the 30 post-start times with either reference. Both stock runs used the same eight-rank configuration and a ten-step remap interval. Elapsed times were 33,300 s with viscosity and 24,922 s without, a 25.2% reduction in separate allocations. The absolute total energy drift fell from 0.0114% to 0.0027%. See the [full checks](#completed-256²-uniform-kh-with-stock-viscosity-off) for late-time errors, sampling and the corrected comparison. This recommendation applies to smooth uniform KH.
 
 ![Uniform KH refinement with and without artificial viscosity](mhdale-kh-fine.png)
 
 **Localized KH at 256².** With viscosity on, [mean magnetic relative L1](mhdale-localized-summary.csv) was 0.5853 for ten steps, 0.5615 for twenty steps and 0.5174 for distortion. The distortion trigger beat ten steps for all three fields at every post-start time. The [timings](mhdale-validation-progress.csv) were 33,932, 34,238 and 30,731 seconds respectively. Twenty steps had the lowest endpoint density error, but all three magnetic endpoint errors exceeded unity. The lower mean errors do not establish late-time agreement.
+
+**Boosted KH at 256².** With viscosity on, the distortion trigger reduced the remap count from 1,849 to 232 relative to the ten-step control. At t = 3 the magnetic error against AthenaK dropped from 94.85% to 86.94%, while the magnetic difference from each schedule’s own unboosted pair rose from 46.56% to 56.97%. Total magnetic energy relative to the unboosted case was 98.89% and 100.63%, respectively. See the [run records](mhdale-validation-progress.csv). Close agreement in integrated energy does not guarantee a close match in the field pattern.
 
 ## Settings evaluated during tuning
 

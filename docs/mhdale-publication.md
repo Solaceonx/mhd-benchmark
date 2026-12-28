@@ -24,7 +24,7 @@ Stock means a runtime option in the suite build with its documented fixes. Instr
 | Rotor | Use quadratic specific energy and the [type-3 density bound](mhdale-tuning.md#quadratic-rotor-density-bounds-through-256²). It kept the minimum checked density above 0.50 through 256² with a small density error penalty. The [experimental thermal limiter](mhdale-rotor-edges-resume.csv) passed at all three grids only when applied after both steps and transfers. Keep these results separate from the fixed suite. |
 | Blasts, current sheet and Tóth | No accepted stock sequence for ranking. The [blast](mhdale-tuning.md#blast-with-global-transfer-constraints) and Tóth corrections control global integrals only. |
 | Fadeev | Report approach and rebound. Neither numerical reference supplies an exact merger rate. No additional parameter trial is required. |
-| Compressive waves | Retain the archive for the fixed comparison. Use fluctuation errors for the separate CFL comparison. |
+| Compressive waves | For accuracy through 128² use degree 4/3, CFL 0.25, distortion trigger and viscosity off. Degree 2/1 at CFL 0.4 is faster at 128². The [CFL comparison](mhdale-wave-cfl.csv) uses errors relative to wave fluctuations. |
 
 ## Timing check
 

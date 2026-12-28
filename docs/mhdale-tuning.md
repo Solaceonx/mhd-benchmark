@@ -21,7 +21,7 @@ Sherlock completed 51 of 53 main validation runs. Including one reused 128² boo
 | [Localized KH](#localized-kh-at-256²-with-full-viscosity) | Distortion for mean errors at 128² and 256² with viscosity on | With viscosity off, ten steps reduced the 128² mean error from 69.2% to 13.6%. |
 | [Orszag–Tang](#orszagtang-at-256²) | Twenty steps for field errors, distortion for energy | At 128² use CFL 0.7 for twenty steps and 0.5 for distortion. Verify at 256² before extending. |
 | [Fadeev](#fadeev-island-motion) | Keep the stock control. No preferred setting yet. | The early rebound is resolved. No additional trial is scheduled. |
-| [Fast and slow waves](#slow-wave-decision-after-all-six-128²-trials) | Distortion trigger. At 256² on the fast wave, use 2/1 with viscosity at CFL 0.5. Slow wave favors 2/1 without viscosity at CFL 0.25 in the diagnostic build. | [Check stock CFL trials](#slow-wave-physical-cfl-at-128²) before extending beyond these grids. |
+| [Fast and slow waves](#matched-wave-comparison-at-128²) | Accuracy through 128² favors degree 4/3 at CFL 0.25, distortion trigger and viscosity off. | The 256² fast wave used CFL 0.5 only. Avoid extrapolating the CFL 0.25 result. |
 | [Rotor](#rotor-thermal-limiting-at-64²-and-128²) | Quadratic energy in the stock solver. Transfer-only limiting failed at all three grid sizes. Full limiting passed. | Use [type 3 with quadratic energy](#quadratic-rotor-density-bounds-through-256²) for the larger density margin. |
 | [Blasts and current sheet](#physical-checks-before-ranking) | Withhold settings that fail positivity | The [experimental global correction](#blast-with-global-transfer-constraints) improves energy conservation on the B=50 blast. The current sheet remains separate. |
 | [Tóth](#tóth-initialization-positivity-and-energy) | Withhold archived results that fail positivity. The balanced bilinear start with thermal limiting and global conservation passed at 64² and 128². | Compare constant and linear energy at 256². |
@@ -1083,9 +1083,13 @@ With the same start and limiter, [global mass, momentum and total energy correct
 
 [All four field errors](mhdale-wave-peers.csv) use identical analytic reference files verified byte for byte at each output. The [comparison](../scripts/ale_wave_peers.py) averages the ten post-start errors relative to the fluctuation in each field. It covers the two suite presets of AthenaK, Athena++ and RAMSES. None was retuned here. These comparisons concern accuracy at fixed grid size and do not establish a speed ranking.
 
-On the slow wave, the instrumented degree 2/1, distortion-triggered run without viscosity at CFL 0.25 had mean magnetic error 0.1155%, compared with 0.3471% for the lowest-error peer (RAMSES matched). Its mean density, velocity and pressure errors were also lower than those of all six presets. This is one resolution and a selected setting. Confirm it with the stock replay and refinement.
+[The stock CFL comparison](mhdale-wave-cfl.csv) covers 16 new cases and eight matched controls. Job 57227919 exited with a validation error. The degree 4/3 driver duplicated the time-step flag in its order metadata. The original checker expected this field to remain at CFL 0.5. The [corrected check](../sherlock_mhdale/waves/cfl.py) verifies both copies against the requested CFL, the solver log, actual command, binary, initial fields and analytic references. All 16 runs passed locally. The stock slow-wave run at degree 2/1 and CFL 0.25 reproduced all 11 fields from the instrumented trial byte for byte.
 
-On the fast wave, the best MHD-ALE magnetic result at CFL 0.5 was 3.787% (degree 4/3, distortion, viscosity off), above all six peer values of 0.0262–0.7354%. The comparison at smaller CFL is pending.
+For accuracy on both smooth compressive waves through 128² choose degree 4/3 at CFL 0.25 with the distortion trigger, limited projection and viscosity off. At 64² the mean magnetic fluctuation errors were 0.165% and 0.167% on fast and slow waves. At 128² these fell to 0.0413% and 0.0416%. At CFL 0.5 the same setup gave 3.79% and 59.24% at 128². The slow wave had 217 remaps at 0.5 and none at 0.25. Neither fast-wave run remapped. The setting affects more than the number of steps.
+
+At 128² the fast-wave magnetic error remained higher than Athena++ PPM/HLLD (0.0262%). On the slow wave the smallest of the six peer magnetic errors was RAMSES matched (0.347%). The peers did not receive this parameter search. For lower cost, degree 2/1 at CFL 0.4 gave 0.0696% and 0.114% magnetic errors in 40 and 122 seconds versus 85 and 314 seconds for degree 4/3 at CFL 0.25. These are single eight-rank timings. The 256² fast-wave experiment tested CFL 0.5 only.
+
+Recompute with `python scripts/ale_wave_cfl.py` and `python scripts/ale_wave_peers.py`.
 
 ## Shear-sensitive Orszag–Tang at 128²
 

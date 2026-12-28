@@ -36,7 +36,12 @@ def check(root,test,n,degree,step):
     assert env['executable_sha256']==original['executable_sha256']==binary
     assert env['spec_sha256']==original['spec_sha256'] and env['launcher']=='srun -n 8'
     opts=original['settings']['options'].replace('-cfl 0.5 ',f'-cfl {cfl} ')
-    assert env['settings']==dict(original['settings'],options=opts,courant=float(cfl))
+    expected=dict(original['settings'],options=opts,courant=float(cfl))
+    if degree==4:
+        # The high-order driver also records the full integrator flags in orders.
+        assert expected['orders'].count('-cfl 0.5 ')==1
+        expected['orders']=expected['orders'].replace('-cfl 0.5 ',f'-cfl {cfl} ')
+    assert env['settings']==expected
     variant='ale_l2_q4' if degree==4 else 'ale_l2'
     d=data/f'mhdale_{variant}_r1'
     assert ' '+opts+' ' in (d/'command.txt').read_text()

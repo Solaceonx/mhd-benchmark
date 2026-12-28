@@ -72,6 +72,36 @@ NEWCODES_RESULTS = Path(os.environ.get("MHD_NEWCODES_RESULTS", ROOT/"newcodes_re
 # AthenaPK with its first-order flux correction, on the Mach 9 decay only (job 52854104, 2026-11-18): kept apart from
 # NEWCODES (Sweep.fofc, not Sweep.newcodes) so that run counts and the site's pages are not changed by it
 FOFC = ("athenapk_matched_fofc", "athenapk_best_fofc")
+# AthenaK and AthenaPK in single precision (2026-11-12/16, arrays 52527090/100): every test, in NEWCODES_RESULTS; read as the
+# new codes' records (Sweep.newcodes), in the tables and the benchmark only (not in the test figures' panels)
+GPU_F32 = ("athenakf32_matched", "athenakf32_best", "athenapkf32_matched", "athenapkf32_best")
+# The second referee round (2026-12-06, sherlock_newcodes/referee2.sh): each code at its own Courant number, Castro and
+# Phantom as shipped, Enzo's CT electric field x reconstruction and Dedner with HLLD, AthenaPK PPM with flux correction on
+# the whole suite, the fp32 floor at two Courant numbers, AthenaK's reconstruction x solver on the Mach 9 decay with flux
+# correction. Fetched into newcodes_results/mhd-results-referee2 (Sweep.referee2; not in self.rows). label -> (the set-up it
+# varies, what changes): the cost model takes the base set-up's cell-update rate for a change of Courant number only.
+REFEREE2_BASE = {
+    "athenak_matched_own": ("athenak_matched", "Courant 0.4"), "athenak_best_own": ("athenak_best", "Courant 0.4"),
+    "athenapp_matched_own": ("athenapp_matched", "Courant 0.4"), "athenapp_best_own": ("athenapp_best", "Courant 0.4"),
+    "pluto_ct_matched_own": ("pluto_ct_matched", "Courant 0.4"), "pluto_ct_best_own": ("pluto_ct_best", "Courant 0.4"),
+    "pluto_glm_best_own": ("pluto_glm_best", "Courant 0.4"), "enzo_dedner_own": ("enzo_dedner", "Courant 0.4"),
+    "enzo_ct2_own": ("enzo_ct", "Courant 0.4"), "nyx_plm_own": ("nyx_plm", "Courant 0.5"), "nyx_ppm_own": ("nyx_ppm", "Courant 0.5"),
+    "castro_plm_ship": ("castro_plm", "as shipped: no flattening, Courant 0.8"),
+    "enzo_dedner_hlld": ("enzo_dedner", "HLLD"), "enzo_ct_m1": ("enzo_ct", "electric field method 1"),
+    "enzo_ct_m1_hancock": ("enzo_ct", "method 1, Hancock predictor"), "enzo_ct_m2_hancock": ("enzo_ct", "method 2, Hancock predictor"),
+    "enzo_ct_m3_hancock": ("enzo_ct", "method 3, Hancock predictor"), "phantom_sph_proj": ("phantom_sph", "div B projection on"),
+    "athenapkf32_best_cfl15": ("athenapkf32_best", "Courant 0.15"), "athenapkf32_best_cfl06": ("athenapkf32_best", "Courant 0.6"),
+    "athenapk_best_fofc": ("athenapk_best", "flux correction"),
+    "athenak_plm_hlle_rk3_fofc": ("athenak_plm_hlle_rk3", "flux correction"), "athenak_ppm4_hlle_rk3_fofc": ("athenak_ppm_hlle", "flux correction"),
+    "athenak_plm_hlld_rk3_fofc": ("athenak_plm_hlld", "flux correction"), "athenak_best_fofc": ("athenak_best", "flux correction"),
+    # 2026-12-08: the compensated update, Athena++ isothermal on the Mach 9 decay, Athena++ as shipped
+    "athenapkf32_best_comp": ("athenapkf32_best", "compensated update"), "athenapp_matched_iso": ("athenapp_matched", "isothermal"),
+    "athenapp_best_iso": ("athenapp_best", "isothermal"), "athenapp_ship": ("athenapp_plm_hlld", "as shipped: VL2, Courant 0.4"),
+}
+REFEREE2 = tuple(REFEREE2_BASE)
+RANKED_EXTRA = ("athenapk_best_fofc",)        # of REFEREE2, in the main time-to-accuracy ranking (build_benchmark.setups)
+COURANT_OWN = tuple(m for m, (b, what) in REFEREE2_BASE.items() if what.startswith("Courant") and not m.startswith("athenapkf32")) + ("castro_plm_ship",)
+REFEREE2_RESULTS = Path(os.environ.get("MHD_REFEREE2_RESULTS", ROOT/"newcodes_results"/"mhd-results-referee2"))
 NEWCODE_CLOCKS = {}            # (run directory, part) -> (seconds, timer): each code's own clock (sherlock_newcodes/code_clocks.py)
 if (NEWCODES_RESULTS.parent/"code_clocks.tsv").is_file():
     for _line in (NEWCODES_RESULTS.parent/"code_clocks.tsv").read_text().splitlines():
@@ -125,6 +155,18 @@ WANTED = {
 FIRST_FROM = "ct"         # the initial frame is read from this method's run
 
 
+def reached_end(meta, t_end):
+    """A run that reached its end time and is recorded as failed only because an intermediate output was not written
+    (AthenaK PPM4/HLLE on GEM skips t = 1.40625; Castro, one early output): it finished by the paper's definition (end
+    time, finite state). Before 2026-12-06 these four runs counted as failed."""
+    import re as _re
+    if not meta or meta.get("status") != "failed":return False
+    m = _re.match(r"exit code 0; missing output times \[([^\]]*)\]", str(meta.get("error", "")))
+    if not m or not m.group(1).strip():return False
+    missing = [float(x) for x in m.group(1).split(",")]
+    return float(meta.get("time_reached", 0.0)) >= float(t_end)*(1 - 1e-6) and max(missing) < float(t_end)*(1 - 1e-6)
+
+
 def read_csv(path):
     """{column: float array} of a diagnostics/spectra CSV (true/false -> 1/0); None if there are no rows."""
     lines = Path(path).read_text().splitlines()
@@ -140,13 +182,19 @@ def read_csv(path):
     return {name: a[:, i] for i, name in enumerate(names)}
 
 
+# Tests whose configs exist (sherlock_sweep/configs, for the Sherlock runs) but whose results are not yet fetched and wired
+# in: kept out of the plan, the pages and the paper's counts until then (2026-12-14, sherlock_moretests/README.md)
+PENDING_TESTS = ("toth", "fast_wave", "slow_wave",
+                 "fadeev")          # until its campaign is complete (35 of 168 runs on 2026-12-19): not in any count yet
+
+
 class Sweep:
     """The plan, the status and the fetched results."""
 
     def __init__(self, results=RESULTS):
         self.results = Path(results)
-        self.runs = plan.all_runs()
-        self.configs = {p.stem: plan.load(p) for p in plan.config_paths()}
+        self.runs = [r for r in plan.all_runs() if r["test"] not in PENDING_TESTS]
+        self.configs = {p.stem: plan.load(p) for p in plan.config_paths() if p.stem not in PENDING_TESTS}
         self.by = {}                                   # (test, label, n, seed) -> run of the plan
         for r in self.runs:
             for label in (r["extra"].split(",") if r["code"] == "gpu" else [sweep_status.label_of(r)]):
@@ -178,22 +226,26 @@ class Sweep:
                                 row["note"] = m.get("arepo_stopped", "") if code == "arepo" else \
                                     next((l for l in lines if l.startswith("Step limit")), lines[0] if lines else "")
                         getattr(self, code)[key] = row;self.rows[key] = row
-        self.fixed, self.order, self.newcodes, self.ramses2, self.fofc = {}, {}, {}, {}, {}      # (test, label, n, seed) -> status row, from the fetched records
-        for root, known, code in ((RERUN, FIXES, "fixed"), (ORDER_RESULTS, ORDER, "order"), (NEWCODES_RESULTS, NEWCODES, "newcodes"),
-                                  (RAMSES2_RESULTS, RAMSES2, "ramses2"), (NEWCODES_RESULTS, FOFC, "fofc")):
+        self.fixed, self.order, self.newcodes, self.ramses2, self.fofc, self.referee2 = {}, {}, {}, {}, {}, {}      # (test, label, n, seed) -> status row, from the fetched records
+        # (REFEREE2 before FOFC: athenapk_best_fofc's Mach 9 decay rows stay those of the earlier job)
+        for root, known, code in ((RERUN, FIXES, "fixed"), (ORDER_RESULTS, ORDER, "order"), (NEWCODES_RESULTS, NEWCODES + GPU_F32, "newcodes"),
+                                  (RAMSES2_RESULTS, RAMSES2, "ramses2"), (REFEREE2_RESULTS, REFEREE2 + GPU_F32, "referee2"), (NEWCODES_RESULTS, FOFC, "fofc")):
             for d in sorted(root.glob("*-N*-s*")) if root.is_dir() else ():
                 m = re.fullmatch(r"(.+)-N(\d+)-s(\d+)-(\w+)", d.name)
-                if code in ("newcodes", "ramses2", "fofc"):   # <test>-<code>-<variant>-run-N<n>-s<seed>
+                if code in ("newcodes", "ramses2", "fofc", "referee2"):   # <test>-<code>-<variant>-run-N<n>-s<seed>
                     m = re.fullmatch(r"(.+)-([a-z][a-z0-9]*)-(\w+)-run-N(\d+)-s(\d+)", d.name)
                     m = m and (None, m[1], m[4], m[5], f"{m[2]}_{m[3]}")
                 if not m or m[4] not in known or m[1] not in self.configs:continue
                 test, n, seed, label = m[1], int(m[2]), int(m[3]), m[4];key = (test, label, n, seed)
                 # dir is absolute: self.results/dir is then the rerun's directory
+                if code == "referee2" and key in self.by:                # a new path for a key read before (fp32 runs again)
+                    for f in (Sweep.meta, Sweep.diag, Sweep.finite_rows):f.cache_clear()
                 self.by[key] = dict(test=test, code=code, variant=label, mode="run", n=n, seed=seed, extra=label, dir=str(d), key=d.name)
                 meta = self.meta(*key);row = dict(test=test, n=n, seed=seed, label=label, frac=None, state="open")
                 if meta is not None:
-                    row["state"] = "done" if meta.get("status") == "complete" else "stopped"
-                    t_end = float(self.configs[test]["t_end"]);bad = self.went_bad(*key);grew = self.blew_up(*key)
+                    t_end = float(self.configs[test]["t_end"])
+                    row["state"] = "done" if meta.get("status") == "complete" or reached_end(meta, t_end) else "stopped"
+                    bad = self.went_bad(*key);grew = self.blew_up(*key)
                     if row["state"] == "done" and bad is not None:          # as sweep_status.mark_nonfinite does for the sweep
                         row.update(state="stopped", reached=bad, note=f"state not finite after t = {bad:g}; recorded as complete")
                     elif row["state"] == "done" and grew is not None:
@@ -204,16 +256,33 @@ class Sweep:
                     if row["state"] == "stopped" and code == "ramses2":row.update(self.ramses2_stop(d, label, row))
                     if row["state"] == "stopped":row["frac"] = min(1.0, row["reached"]/t_end) if t_end else None
                 getattr(self, code)[key] = row
-                if code != "fofc":self.rows[key] = row          # self.rows: every table at once (FOFC kept out of it)
+                if code not in ("fofc", "referee2"):self.rows[key] = row          # self.rows: every table at once (FOFC, REFEREE2 kept out of it)
+        # A run read first from NEWCODES_RESULTS (no record: the fp32 runs of November that stopped) and then found in
+        # REFEREE2_RESULTS has a new path: drop what the cached readers hold for the old one
+        for f in (Sweep.meta, Sweep.diag, Sweep.finite_rows):f.cache_clear()
         # The new codes' planned runs with no fetched record: not finished (their plan is the task lists production.sh submits)
         for code in NEWCODE_TASKS.VARIANTS:
             for variant, test, seed, grids, _ in NEWCODE_TASKS.runs(code):
                 for n in grids:
                     label = f"{code}_{variant}";key = (test, label, n, seed)
-                    if key in self.newcodes or test not in self.configs:continue
+                    if key in self.newcodes or key in self.referee2 or test not in self.configs:continue      # (referee2: fp32 runs done again)
                     d = NEWCODES_RESULTS/f"{test}-{code}-{variant}-run-N{n}-s{seed}"
                     self.by[key] = dict(test=test, code="newcodes", variant=label, mode="run", n=n, seed=seed, extra=label, dir=str(d), key=d.name)
                     self.newcodes[key] = self.rows[key] = dict(test=test, n=n, seed=seed, label=label, frac=None, state="open")
+        # The three added tests (PENDING_TESTS: sherlock_moretests, every run fetched 2026-12-15), in the robustness counts
+        # since 2026-12-17 (lyxia). Their plan: every set-up of added_tests.setups() at 32^2-512^2, seed 42. The rows say
+        # only whether a run finished (complete, every output finite); their data are read through added_tests.py.
+        import added_tests as A
+        self.moretests = {}
+        for code, variant, label in A.setups():
+            for test in A.TESTS:
+                for n in A.GRIDS:
+                    d, r = A.record(code, variant, test, n, completion_only=True);row = dict(test=test, n=n, seed=42, label=label, frac=None, state="open")
+                    if r is not None:
+                        diag = read_csv(d/"diagnostics.csv") if (d/"diagnostics.csv").is_file() else None
+                        finite = diag is not None and ("finite" not in diag or bool(np.all(diag["finite"] > 0)))
+                        row["state"] = "done" if r.get("status") == "complete" and finite else "stopped"
+                    self.moretests[(test, label, n, 42)] = self.rows[(test, label, n, 42)] = row
 
     @staticmethod
     def ramses2_stop(d, label, row):
@@ -247,7 +316,7 @@ class Sweep:
         return sorted({n for (t, l, n, s) in self.by if t == test and l == label})
 
     def seeds(self, test):
-        return list(self.configs[test].get("seeds", [42]))
+        return list(self.configs.get(test, {}).get("seeds", [42]))     # the added tests (PENDING_TESTS) have seed 42 only
 
     def labels(self, test, references=False, fixed=False):
         """Methods planned for a test, in display order; fixed: with the rerun's fixed kernels (after the originals)."""
@@ -337,16 +406,17 @@ class Sweep:
         return None if k == len(t) else float(t[k - 1]) if k else 0.0
 
     def blew_up(self, test, label, n, seed=42, factor=10.0):
-        """Time from which a finished run's magnetic or kinetic energy stays above `factor` times that of AthenaK
+        """Time from which a finished run's magnetic energy stays above `factor` times that of AthenaK
         PLM/HLLE on the same grid and seed; None when it does not (or there is no such AthenaK run). Of the original and
         fixed kernels only the fixed PPM kernel at 512^2 trips it, on the field loop and the confined-field
         Kelvin-Helmholtz test (the original stopped on both): energies 92 and 156 times AthenaK's at the end."""
         d = self.diag(test, label, n, seed);a = self.diag(test, "athenak_matched", n, seed)
         if d is None or a is None or self.state_of(test, "athenak_matched", n, seed) != "done":return None
-        over = np.zeros(len(d["time"]), dtype=bool)
-        for q in ("magnetic", "kinetic"):
-            ref = np.interp(d["time"], a["time"], a[q])
-            over |= (ref > 0) & (d[q] > factor*ref)
+        # Field energy only (lyxia, 2026-12-17): with the kinetic energy too it failed 14 sound runs on the current sheet
+        # (and one GEM run) whose flow AthenaK PLM/HLLE had all but damped by the end time (kinetic 11-29 times AthenaK's,
+        # magnetic within 7 %, total energy conserved to 1e-8); the runaways it is for have field energy 20-900,000 times.
+        ref = np.interp(d["time"], a["time"], a["magnetic"])
+        over = (ref > 0) & (d["magnetic"] > factor*ref)
         if not over[-1]:return None
         k = len(over) - int(np.argmin(over[::-1])) if not over.all() else 0
         return float(d["time"][k])

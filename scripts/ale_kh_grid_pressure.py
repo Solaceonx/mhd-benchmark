@@ -5,7 +5,6 @@ from ale_kh_sparse import candidates, reference, ref, kh, v, errors, sample
 from ale_kh_partial import native, base, name
 from ale_kh_pressure import pressure
 from ale_kh_growth import modes
-from ale_validation_progress import path, score
 
 other=kh.RESULTS/'ramses-ref4096/kh_uniform-ramses-best-reference-N4096-s42/data/ramses_reference_r1'
 
@@ -13,11 +12,7 @@ def sources(n):
     runs={label:d for code,label,d in candidates(n) if code=='mhdale'
           and label in ('archive-original','control-original','control-off')}
     if n==256:
-        d=path('kh_uniform',256,'control')/name
-        if (d/'run.toml').exists() and v.load(d/'run.toml').get('postprocessed'):
-            assert score('kh_uniform',256,'control')['status']=='ok'
-            runs['control-original']=d
-            del runs['archive-original']
+        del runs['archive-original']
     return runs
 
 def frames(d,n,label):

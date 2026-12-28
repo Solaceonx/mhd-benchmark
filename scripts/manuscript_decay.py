@@ -6,17 +6,20 @@ costs and failures K11 did not have.
     (the figures decay_rates and decay_bandwidth are drawn by scripts/manuscript_figures.py, which imports this file)
 
 What is measured, per set-up, grid and seed (outputs every 0.02 to t = 0.2, as K11's ten snapshots):
-  E_K = <u^2>/2 (specific, from the velocity spectrum), E_M = <B^2>/2, M_s = sqrt(2 E_K)/c_s, M_A = sqrt(<rho u^2>/<B^2>);
+  E_K = <u^2>/2 (specific, from the velocity spectrum), E_M = <B^2>/2, M_s = sqrt(2 E_K)/c_s, M_A = sqrt(2 <rho u^2>/<B^2>) (K11's proxy, sec. 5.1);
   K11's small-scale measures 2 Omega + 4/3 Delta = <|curl u|^2> + 4/3 <(div u)^2> and J^2 = <|curl B|^2> (sums of k^2 times the
   spectra): with the kinetic energy decaying alike in every code (it does, below), the first ranks the effective Reynolds
   numbers, the second the effective magnetic Reynolds numbers (K11 sec. 5.2);
   the effective spectral bandwidth (K11 sec. 5.4): at 256^3, the fraction of the Nyquist wave number up to which the
-  spectrum stays within 25 % of the reference's, for u and B; here from the spectra averaged over the outputs t = 0.1-0.2
-  (a window, not one snapshot) as well as at K11's t = 0.02;
-  chi = P(u_d)/P(u_s) averaged over k > 100 at 512^3 (K11 sec. 5.5);
+  spectrum stays within 25 % of the reference's, for u and B;
+  chi = P(u_d)/P(u_s) averaged over k > 100 at 512^3 (K11 sec. 5.5).
+Each at K11's time (lyxia, 2026-12-12: "we should be exactly the same" as K11): the two small-scale measures and the
+bandwidths at t = 0.02 (K11 Table 1 c-f, Fig. 4), chi and the solenoidal and dilatational power at k > 100 at t = 0.2
+(Table 1 g, Fig. 5 right). The averages over t = 0.02-0.2 (small-scale measures) and t = 0.1-0.2 (spectra) that the
+table used before are kept as the *_window keys;
   the cost to t = 0.2: solver seconds on one H100, or on the CPU ranks counted as 128-core nodes (as work_precision.py).
 Reference: as K11, the least diffusive set-up that finished at 512^3, chosen here by the geometric mean of its two
-small-scale measures (time-averaged); E_K and E_M are given relative to it at t = 0.2.
+small-scale measures at t = 0.02 (the same set-up as with their time averages); E_K and E_M are given relative to it at t = 0.2.
 Differences from K11 kept in view: a smooth random start (rms Mach 9, B0 = 0.3 along z, beta0 = 22) rather than a
 driven, saturated state, so the field is first amplified; gamma = 1.01 rather than isothermal; 256^3 and 512^3 with
 our own reference at 512^3 rather than their 1024^3.
@@ -34,7 +37,10 @@ import sweep_data as sd  # noqa: E402
 TEST = "decay_supersonic"
 ATHENAK_FOFC = "athenak_best_fofc"
 CORRECTED = (*sd.FOFC, ATHENAK_FOFC)
-SETUPS = (tuple(sd.METHODS) + tuple(m for m in sd.NEWCODES if not m.startswith("nyx")) + tuple(sd.RAMSES2)   # Nyx (hydrodynamics) does not run it
+# Abel et al.'s kernels after the fixes of Appendix G, as in Table 2 (lyxia, 2026-12-10: the decay used the kernels as received)
+ABEL_PAPER = ("glm", "glm_fix_hll16", "glm_fix_hlld", "ct_fix")
+SETUPS = (ABEL_PAPER + tuple(m for m in sd.METHODS if not m.startswith(("glm", "ct")))
+          + tuple(m for m in sd.NEWCODES if not m.startswith("nyx")) + tuple(sd.RAMSES2)   # Nyx (hydrodynamics) does not run it
           + CORRECTED)
 # The reference pool and the spreads: double precision (and Abel et al.'s kernels), each code as its authors recommend --
 # not AthenaPK with its first-order flux correction, an option switched on after its high-order set-up failed here
@@ -90,6 +96,16 @@ def window_spectrum(se, key, lo=WINDOW[0], hi=WINDOW[1]):
     return sel[0]["k"], np.mean([s[key] for s in sel], axis=0)
 
 
+T_SMALL, T_CHI = 0.02, 0.2           # K11's times: Table 1 c-f (and Fig. 4) at the first snapshot, g at the last
+
+
+def at(se, t):
+    """The index of the output at time t (K11's snapshots are every 0.02), or a stop when the run has none there."""
+    i = int(np.argmin(np.abs(se["t"] - t)))
+    if abs(se["t"][i] - t) > 1e-6:raise SystemExit(f"no output at t = {t} (nearest {se['t'][i]})")
+    return i
+
+
 def bandwidth(k, ratio, nyquist, tol=TOL):
     """K11's effective spectral bandwidth: the fraction of the Nyquist wave number up to which |ratio - 1| <= tol (k >= 2)."""
     bad = np.where((np.abs(ratio - 1) > tol) & (k >= 2) & (k <= nyquist))[0]
@@ -134,15 +150,17 @@ def analyse_references(sw=None, *, alternatives=()):
     status = {}
     for run, se in S.items():
         if se is not None and len(se["t"]) == 11:
-            status[run] = "complete" if drift.get(run, 0.0) <= ENERGY_TOL else "energy"
+            if run not in drift or not np.isfinite(drift[run]):
+                raise ValueError(f"Missing or invalid energy check for completed decay {run}")
+            status[run] = "complete" if drift[run] <= ENERGY_TOL else "energy"
         else:
             status[run] = "stopped" if se is not None or run in rows else "not run"
 
     def seeds_of(m, n):
         return [s for s in SEEDS if status[m, n, s] == "complete"]
-    # The production reference has the largest geometric mean of the two small-scale measures at 512^3.
-    small = {m: (np.mean([S[m, 512, s]["omega"][1:].mean() for s in seeds_of(m, 512)]), np.mean([S[m, 512, s]["j2"][1:].mean() for s in seeds_of(m, 512)]))
-             for m in MAIN if seeds_of(m, 512)}
+    # The production reference has the largest geometric mean of the two small-scale measures at 512^3, at t = 0.02.
+    small = {m: (np.mean([S[m, 512, s]["omega"][at(S[m, 512, s], T_SMALL)] for s in seeds_of(m, 512)]),
+                 np.mean([S[m, 512, s]["j2"][at(S[m, 512, s], T_SMALL)] for s in seeds_of(m, 512)])) for m in MAIN if seeds_of(m, 512)}
     ref = max(small, key=lambda m: np.sqrt(small[m][0]*small[m][1]))
     return {m: _analyse_against(m, S, rows, drift, status, seeds_of, sw) for m in (ref, *alternatives)}
 
@@ -169,41 +187,45 @@ def _analyse_against(ref, S, rows, drift, status, seeds_of, sw):
             if se is None:continue
             e[f"seed_fig_{n}"] = s0;e[f"t_{n}"] = se["t"].tolist();e[f"ek_{n}"] = se["ek"].tolist();e[f"em_{n}"] = se["em"].tolist()
             e[f"omega_{n}"] = se["omega"].tolist();e[f"j2_{n}"] = se["j2"].tolist()
-            e[f"ms_{n}"] = np.sqrt(2*se["ek"]).tolist();e[f"ma_{n}"] = np.sqrt(se["kin"]/np.maximum(se["em"], 1e-300)).tolist()
+            e[f"ms_{n}"] = np.sqrt(2*se["ek"]).tolist();e[f"ma_{n}"] = np.sqrt(2*se["kin"]/np.maximum(se["em"], 1e-300)).tolist()
             if len(se["t"]) == 11:
                 e[f"ref_omega_{n}"] = R[s0]["omega"].tolist();e[f"ref_j2_{n}"] = R[s0]["j2"].tolist()
         ss = seeds_of(m, 512);e["seeds_512"] = ss
         if ss:
             per = lambda f: [f(S[m, 512, s], s) for s in ss]
             ek = per(lambda se, s: se["ek"][-1]/R[s]["ek"][-1]);em = per(lambda se, s: se["em"][-1]/R[s]["em"][-1])
-            re = per(lambda se, s: se["omega"][1:].mean()/R[s]["omega"][1:].mean());rm = per(lambda se, s: se["j2"][1:].mean()/R[s]["j2"][1:].mean())
+            small = lambda key, se, s: se[key][at(se, T_SMALL)]/R[s][key][at(R[s], T_SMALL)]
+            re = per(lambda se, s: small("omega", se, s));rm = per(lambda se, s: small("j2", se, s))
             e.update(ek_ratio=mean(ek), em_ratio=mean(em), re_rel=mean(re), rm_rel=mean(rm), ek_seeds=ek, em_seeds=em, re_seeds=re, rm_seeds=rm)
+            rew = per(lambda se, s: se["omega"][1:].mean()/R[s]["omega"][1:].mean());rmw = per(lambda se, s: se["j2"][1:].mean()/R[s]["j2"][1:].mean())
+            e.update(re_rel_window=mean(rew), rm_rel_window=mean(rmw), re_seeds_window=rew, rm_seeds_window=rmw)
             if len(ss) == 2:      # how far two realisations of the same set-up differ (not relative to the reference)
                 a_, b_ = S[m, 512, 42], S[m, 512, 43]
                 e["ek_seed_raw"] = float(b_["ek"][-1]/a_["ek"][-1] - 1);e["em_seed_raw"] = float(b_["em"][-1]/a_["em"][-1] - 1)
-            e["re_rel_t002"] = mean(per(lambda se, s: se["omega"][1]/R[s]["omega"][1]));e["rm_rel_t002"] = mean(per(lambda se, s: se["j2"][1]/R[s]["j2"][1]))
-            def chi(se, s):
-                s_ = se["spectra"][-1];sel = s_["k"] > 100;return s_["v_compressive"][sel].sum()/s_["v_solenoidal"][sel].sum()
-            e["chi_k100"] = mean(per(chi))
+            late = lambda se, key: se["spectra"][at(se, T_CHI)][key][se["spectra"][at(se, T_CHI)]["k"] > 100].sum()
+            e["chi_k100"] = mean(per(lambda se, s: late(se, "v_compressive")/late(se, "v_solenoidal")))
+            e.update(ps_k100=mean(per(lambda se, s: late(se, "v_solenoidal")/late(R[s], "v_solenoidal"))),
+                     pd_k100=mean(per(lambda se, s: late(se, "v_compressive")/late(R[s], "v_compressive"))))
             ps = per(lambda se, s: window_spectrum(se, "v_solenoidal")[1][hi].sum()/W[s]["v_solenoidal"][hi].sum())
             pd = per(lambda se, s: window_spectrum(se, "v_compressive")[1][hi].sum()/W[s]["v_compressive"][hi].sum())
             cw = per(lambda se, s: window_spectrum(se, "v_compressive")[1][hi].sum()/window_spectrum(se, "v_solenoidal")[1][hi].sum())
-            e.update(ps_k100=mean(ps), pd_k100=mean(pd), chi_k100_window=mean(cw))
+            e.update(ps_k100_window=mean(ps), pd_k100_window=mean(pd), chi_k100_window=mean(cw))
         ss = seeds_of(m, 256);e["seeds_256"] = ss
         if ss:
             def over_ref(s, key):
                 v = window_spectrum(S[m, 256, s], key)[1];return v/W[s][key][:len(v)]
             ru = np.mean([over_ref(s, "v") for s in ss], axis=0);rb = np.mean([over_ref(s, "b") for s in ss], axis=0)
             k = window_spectrum(S[m, 256, ss[0]], "v")[0]
-            e["esb_u"] = bandwidth(k, ru, 128);e["esb_b"] = bandwidth(k, rb, 128)
-            e["esb_u_seeds"] = [bandwidth(k, window_spectrum(S[m, 256, s], "v")[1]/W[s]["v"][:len(k)], 128) for s in ss]
-            e["esb_b_seeds"] = [bandwidth(k, window_spectrum(S[m, 256, s], "b")[1]/W[s]["b"][:len(k)], 128) for s in ss]
-            s1 = [S[m, 256, s]["spectra"][1] for s in ss];r1 = [R[s]["spectra"][1] for s in ss]
-            e["esb_u_t002"] = bandwidth(k, np.mean([a["v"]/b["v"][:len(k)] for a, b in zip(s1, r1)], axis=0), 128)
-            e["esb_b_t002"] = bandwidth(k, np.mean([a["b"]/b["b"][:len(k)] for a, b in zip(s1, r1)], axis=0), 128)
-            e["ratio_u"] = ru.tolist();e["ratio_b"] = rb.tolist();e["k_256"] = k.tolist()
-            e["re_rel_256"] = mean([S[m, 256, s]["omega"][1:].mean()/R[s]["omega"][1:].mean() for s in ss])
-            e["rm_rel_256"] = mean([S[m, 256, s]["j2"][1:].mean()/R[s]["j2"][1:].mean() for s in ss])
+            e["esb_u_window"] = bandwidth(k, ru, 128);e["esb_b_window"] = bandwidth(k, rb, 128)
+            e["ratio_u_window"] = ru.tolist();e["ratio_b_window"] = rb.tolist();e["k_256"] = k.tolist()
+            first = lambda se: se["spectra"][at(se, T_SMALL)]
+            one = {key: [first(S[m, 256, s])[key]/first(R[s])[key][:len(k)] for s in ss] for key in ("v", "b")}
+            ru1, rb1 = np.mean(one["v"], axis=0), np.mean(one["b"], axis=0)
+            e["esb_u"] = bandwidth(k, ru1, 128);e["esb_b"] = bandwidth(k, rb1, 128)
+            e["esb_u_seeds"] = [bandwidth(k, r, 128) for r in one["v"]];e["esb_b_seeds"] = [bandwidth(k, r, 128) for r in one["b"]]
+            e["ratio_u"] = ru1.tolist();e["ratio_b"] = rb1.tolist()
+            e["re_rel_256"] = mean([S[m, 256, s]["omega"][at(S[m, 256, s], T_SMALL)]/R[s]["omega"][at(R[s], T_SMALL)] for s in ss])
+            e["rm_rel_256"] = mean([S[m, 256, s]["j2"][at(S[m, 256, s], T_SMALL)]/R[s]["j2"][at(R[s], T_SMALL)] for s in ss])
         for n in (256, 512):
             h, res = cost(rows, m, n, sw=sw);e[f"cost_h_{n}"] = h;e[f"resource_{n}"] = res
         out["setups"][m] = e
@@ -221,22 +243,24 @@ def fmt(x, d=2):
 def latex(out):
     """The table for the manuscript (AASTeX deluxetable*, small type): one line per set-up."""
     lines = [r"\begin{deluxetable*}{lccccccccc}", r"\tabletypesize{\scriptsize}", r"\tablecaption{The Mach 9 decay test after Table 1 of K11: every setup "
-             r"against the reference, " + out["reference_label"].replace("_", r"\_") + r" at $512^3$.\label{tab:decay}}",
-             r"\tablehead{\colhead{Setup} & \colhead{Finished} & \colhead{$E_{\rm K}$} & \colhead{$E_{\rm M}$} & \colhead{$\langle 2\Omega+\frac{4}{3}\Delta\rangle$} & "
-             r"\colhead{$\langle J^2\rangle$} & \colhead{$u$-ESB} & \colhead{$B$-ESB} & \colhead{$\bar\chi(k>100)$} & \colhead{Cost}}", r"\startdata"]
+             r"against the reference, " + out["reference_label"].replace("_", r"\_") + r" at $512^3$. Entries compare runs of the same seed; the two seeds differ by up to \decayRelSeedRe\% in "
+             r"$2\Omega+\frac{4}{3}\Delta$, \decayRelSeedRm\% in $J^2$ and \decayRelSeedEM\% in $E_{\rm M}$, which gives a scale for seed variation. Two seeds cannot establish statistical significance."
+             r"\label{tab:decay}}",
+             r"\tablehead{\colhead{Setup} & \colhead{Accepted} & \colhead{$E_{\rm K}$} & \colhead{$E_{\rm M}$} & \colhead{$2\Omega+\frac{4}{3}\Delta$} & "
+             r"\colhead{$J^2$} & \colhead{$u$-ESB} & \colhead{$B$-ESB} & \colhead{$\bar\chi(k>100)$} & \colhead{Cost}}", r"\startdata"]
     for m, e in out["setups"].items():
         st = e["status"];done = sum(v == "complete" for v in st.values());ran = sum(v != "not run" for v in st.values())
         fin = r"$\le128^3$ only" if not ran else f"{done}/{ran}" + ("" if done else f", $t\\le{max(e['reached'].values()):.2f}$")
         cost_ = e.get("cost_h_512");res = e.get("resource_512") or "";unit = "n" if "CPU" in res else "g"
         lab = pc.label(m, True).replace("&", "+").replace("_", " ") + (r"$^{\rm a}$" if "energy" in st.values() else "")
         lines.append(f"{lab} & {fin} & {fmt(e.get('ek_ratio'), 3)} & {fmt(e.get('em_ratio'))} & {fmt(e.get('re_rel'))} & {fmt(e.get('rm_rel'))} & "
-                     f"{fmt(e.get('esb_u'))} & {fmt(e.get('esb_b'))} & {fmt(e.get('chi_k100_window', e.get('chi_k100')))} & "
+                     f"{fmt(e.get('esb_u'))} & {fmt(e.get('esb_b'))} & {fmt(e.get('chi_k100'))} & "
                      f"{'--' if cost_ is None else f'{cost_:.2g}\\,{unit}'} \\\\")
-    lines += [r"\enddata", r"\tablecomments{Finished: runs that reached $t=0.2$ of those run at $256^3$ and $512^3$, two seeds (and the latest time a "
-              r"stopped setup reached). Energies at $t=0.2$ and small-scale measures (time-averaged over $t=0.02$--$0.2$) at $512^3$, relative to the "
-              r"reference. Effective spectral bandwidths (ESB, K11 sec.~5.4) at $256^3$ against the reference at $512^3$, from spectra averaged over "
-              f"$t={WINDOW[0]}$--${WINDOW[1]}$, tolerance $\\pm{int(100*TOL)}\\%$; $\\bar\\chi$ over the same window at $512^3$. Cost to $t=0.2$ at $512^3$: "
-              r"g, H100 GPU-hours; n, hours on 128-core nodes. Every metric is the mean over the seeds, each against the reference's run of "
+    lines += [r"\enddata", r"\tablecomments{Accepted runs reached $t=0.2$ with total energy drift at most \decayEnergyTolerance\%. Counts cover $256^3$ and $512^3$, two seeds (and the latest time a "
+              r"stopped setup reached). Each quantity at K11's time: the energies at $t=0.2$ and the two small-scale measures at $t=0.02$, at $512^3$, relative to the "
+              r"reference; effective spectral bandwidths (ESB, K11 sec.~5.4) at $t=0.02$ and $256^3$ against the reference at $512^3$, "
+              f"tolerance $\\pm{int(100*TOL)}\\%$; $\\bar\\chi$ at $t=0.2$ and $512^3$. Cost to $t=0.2$ at $512^3$: "
+              r"g, H100 GPU-hours; n, hours on 128-core nodes. Metrics average over accepted seeds, each against the reference's run of "
               r"the same seed." + "".join(f" $^{{\\rm a}}$Not used: {pc.label(v['setup'], True)} at ${v['N']}^3$, seed {v['seed']}, whose total "
               f"energy moved by {100*v['drift']:.0f}\\%." for v in out["energy_violations"]) + "}", r"\end{deluxetable*}"]
     return "\n".join(lines) + "\n"
@@ -314,8 +338,8 @@ def fig_dissipation(sw, out=None):
             ax.plot([e["re_rel_256"], e["re_rel"]], [e["rm_rel_256"], e["rm_rel"]], color=pc.color(m), lw=.5, alpha=.6)
     x = np.array([0.1, 3]);ax.plot(x, x, color=pc.MUTED, lw=.6, ls=":")
     ax.set_xscale("log");ax.set_yscale("log");ax.set_xlim(0.12, 1.6);ax.set_ylim(0.08, 1.6)
-    ax.set_xlabel(r"$\langle 2\Omega+\frac{4}{3}\Delta\rangle\,/\,$reference  ($\propto{\rm Re}_{\rm eff}$)")
-    ax.set_ylabel(r"$\langle J^2\rangle\,/\,$reference  ($\sim{\rm Rm}_{\rm eff}$)")
+    ax.set_xlabel(r"$2\Omega+\frac{4}{3}\Delta$ at $t=0.02$ / reference  ($\propto{\rm Re}_{\rm eff}$)")
+    ax.set_ylabel(r"$J^2$ at $t=0.02$ / reference  ($\sim{\rm Rm}_{\rm eff}$)")
     ax.text(.04, .93, "(a)  filled $512^3$, open $256^3$", transform=ax.transAxes, fontsize=8)
     ax = axs[1]
     for m in ms:
@@ -324,7 +348,7 @@ def fig_dissipation(sw, out=None):
     ax.plot([0.01, 4], [0.01, 4], color=pc.MUTED, lw=.6, ls=":")
     ax.set_xscale("log");ax.set_yscale("log");ax.set_xlim(0.01, 3.5);ax.set_ylim(0.05, 2)
     ax.set_xlabel(r"solenoidal power at $k>100$ / reference");ax.set_ylabel(r"dilatational power at $k>100$ / reference")
-    ax.text(.04, .93, f"(b)  $512^3$, $t={WINDOW[0]:g}$–${WINDOW[1]:g}$", transform=ax.transAxes, fontsize=8)
+    ax.text(.04, .93, f"(b)  $512^3$, $t={T_CHI:g}$", transform=ax.transAxes, fontsize=8)
     for a in axs:a.tick_params(which="both", top=True, right=True)
     fig.subplots_adjust(left=.09, right=.98, top=.97, bottom=.3, wspace=.3)
     _legend(fig, ms, ncol=4)
@@ -332,7 +356,7 @@ def fig_dissipation(sw, out=None):
 
 
 def fig_bandwidth(sw, out=None):
-    """K11 Fig. 4 at 256^3 with the spectra averaged over t = 0.1-0.2: each set-up's velocity and magnetic spectrum over
+    """K11 Fig. 4 at 256^3 at t = 0.02, as K11: each set-up's velocity and magnetic spectrum over
     the reference's at 512^3; the ±25 % band sets the effective spectral bandwidth. (c): that bandwidth against the cost
     of the 256^3 run to t = 0.2."""
     import matplotlib.pyplot as plt
@@ -354,7 +378,7 @@ def fig_bandwidth(sw, out=None):
         ax.plot(c, e["esb_u"], marker=mk, color=pc.color(m), ms=5, ls="none", mfc=pc.color(m))
         ax.plot(c, e["esb_b"], marker=mk, color=pc.color(m), ms=5, ls="none", mfc="white")
     ax.set_xscale("log");ax.set_xlabel("cost to $t=0.2$ at $256^3$\n[H100 h; CPU: 128-core node h]");ax.set_ylabel("effective spectral bandwidth")
-    ax.text(.04, .93, "(c)  filled $u$, open $B$", transform=ax.transAxes, fontsize=8)
+    ax.set_ylim(0, 1.13);ax.text(.04, .95, "(c)  filled $u$, open $B$", transform=ax.transAxes, fontsize=8)   # bandwidths reach 1 at t = 0.02
     for a in axs:a.tick_params(which="both", top=True, right=True)
     fig.subplots_adjust(left=.07, right=.99, top=.97, bottom=.31)
     _legend(fig, ms, ncol=4)

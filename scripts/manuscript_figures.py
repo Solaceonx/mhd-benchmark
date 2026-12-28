@@ -22,6 +22,7 @@ Figures:
   decay_dissipation  effective Reynolds against magnetic Reynolds ranking; solenoidal against dilatational power at k > 100
   robustness_more the same for the codes run after the sweep (AthenaPK, Cholla, gPLUTO, Enzo, Phantom, RAMSES II)
   factorial       order x solver study: what PPM alone and HLLD alone buy, in three codes, per test
+  enzo_2d         setting changes in Enzo (run scripts/enzo_comparison.py first)
   decay_bandwidth K11's effective spectral bandwidth at 256^3 (spectra averaged over t = 0.1-0.2) and against cost
 """
 import logging
@@ -66,6 +67,36 @@ def style():
                                 "axes.edgecolor": INK, "pdf.fonttype": 42, "savefig.dpi": 300})
 
 
+# Text sizes as printed, to match the paper's own (lyxia, 2026-12-17: "make literally all the text of the figures just a bit
+# bigger ... match up nearly perfectly with the latex size"): AASTeX's body is 10 pt and its captions 9 pt.
+LABEL_PT, SMALL_PT = 9.0, 8.0
+
+
+def fit_text(fig, width=None):
+    """Set every text of a figure to the paper's sizes as printed at `width` inches (default: as drawn): titles and axis
+    labels at LABEL_PT (the captions' size, also the cap: no figure text is larger), everything else (ticks, legends,
+    notes, panel letters) at SMALL_PT. Empty strings, stray glyphs under 3 pt and text with gid "keep_size" (names placed
+    so they do not collide, place_labels) are left alone."""
+    import matplotlib.text as mtext
+    k = (width or fig.get_figwidth())/fig.get_figwidth()       # printed size per drawn size
+    fig.canvas.draw()
+    done = set()
+    for ax in fig.axes:
+        ax.tick_params(which="both", labelsize=SMALL_PT/k)
+        for axis in (ax.xaxis, ax.yaxis):
+            done.update(map(id, axis.get_ticklabels(which="both")));done.add(id(axis.get_offset_text()))
+            axis.get_offset_text().set_fontsize(SMALL_PT/k)
+        for t in (ax.xaxis.label, ax.yaxis.label, ax.title, ax._left_title, ax._right_title):
+            if t.get_text().strip():t.set_fontsize(LABEL_PT/k)
+            done.add(id(t))
+    for t in fig.findobj(mtext.Text):
+        if id(t) in done or not t.get_text().strip() or t.get_gid() == "keep_size":continue     # keep_size: placed to fit
+        size = t.get_fontsize()*k
+        if size < 3:continue
+        t.set_fontsize((LABEL_PT if size >= 8.25 else SMALL_PT)/k)
+    return fig
+
+
 def ticks(ax):
     ax.tick_params(which="both", top=True, right=True)
 
@@ -95,7 +126,7 @@ def final_error(sw, test, method, n, key):
 
 
 def name(method):
-    text = "CT prototype" if method == "ct" else "CT prototype, fixed" if method == "ct_fix" else pc.label(method, True)
+    text = "CT prototype" if method == "ct" else pc.label(method, True)
     return text + " (original)" if method in FADED else text
 
 
@@ -232,9 +263,10 @@ def speed(sw):
 # ---------------------------------------------------------------- robustness
 # (group, ((test, label, indent), ...)); a test with several seeds gets one row per seed.
 TESTS = (("Smooth waves", (("uniform", "Uniform state", 0), ("entropy", "Entropy wave", 0), ("alfven", "Alfvén wave", 0),
-                           ("alfven_oblique", "Alfvén wave, oblique to the grid", 0))),
+                           ("alfven_oblique", "Alfvén wave, oblique to the grid", 0), ("fast_wave", "Fast wave, tilted", 0),
+                           ("slow_wave", "Slow wave, tilted", 0))),
          ("Field advection", (("field_loop_novz", "Field loop", 0), ("field_loop", r"Field loop, $v_z \neq 0$", 0), ("field_loop_3d", "Field loop, 3D", 0))),
-         ("Shocks", (("brio_wu", "Brio–Wu shock tube", 0), ("brio_wu_rotated", "Brio–Wu, rotated", 0), ("rotor", "Rotor", 0),
+         ("Shocks", (("brio_wu", "Brio–Wu shock tube", 0), ("brio_wu_rotated", "Brio–Wu, rotated", 0), ("toth", "Tóth shock tube", 0), ("rotor", "Rotor", 0),
                      ("orszag_tang", "Orszag–Tang", 0), ("orszag_tang_3d", "Orszag–Tang, 3D", 0),
                      ("blast_2d_b0", r"Blast 2D, $B = 0$", 0), ("blast_2d_b50", r"Blast 2D, $B = 50$", 0), ("blast_2d_b100", r"Blast 2D, $B = 100$", 0),
                      ("blast_3d_b0", r"Blast 3D, $B = 0$", 0), ("blast_3d_b50", r"Blast 3D, $B = 50$", 0), ("blast_3d_b100", r"Blast 3D, $B = 100$", 0))),
@@ -244,9 +276,8 @@ TESTS = (("Smooth waves", (("uniform", "Uniform state", 0), ("entropy", "Entropy
          ("Decaying turbulence", (("decay", "Mach 2", 0), ("decay_supersonic", "Mach 9", 0))))
 SLOTS = (32, 64, 128, 256, 512)
 COLUMNS = (("glm", "GLM", (("glm", "LLF"), ("glm_hll16", "f16/\nHLL"), ("glm_hlld", "HLLD"), ("glm_ppm", "PPM"), ("glm_constch", "const.\n$c_h$"))),
-           ("ct", "CT", (("ct", "proto-\ntype"),)),
            ("glm", "GLM, fixed", (("glm_fix_hll16", "f16/\nHLL"), ("glm_fct16", "f16,\ncell CT"), ("glm_fix_hlld", "HLLD"), ("glm_fix_ppm", "PPM"))),
-           ("ct", "CT, fixed", (("ct_fix", "proto-\ntype"),)),
+           ("ct", "CT", (("ct_fix", "proto-\ntype"),)),
            ("athenak", "AthenaK", (("athenak_matched", "PLM/\nHLLE"), ("athenak_best", "PPM/\nHLLD"))),
            ("ramses", "RAMSES", (("ramses_matched", "HLL"), ("ramses_best", "HLLD"))),
            ("athenapp", "Athena++", (("athenapp_matched", "PLM/\nHLLE"), ("athenapp_best", "PPM/\nHLLD"))),
@@ -254,7 +285,7 @@ COLUMNS = (("glm", "GLM", (("glm", "LLF"), ("glm_hll16", "f16/\nHLL"), ("glm_hll
            ("gizmo", "GIZMO", (("gizmo_mfm", "MFM"),)))                                              # planar tests only
 # With the rerun the fixed kernels take the columns of the originals they fix (the figure has no room for both); the
 # originals' counts go under the key.
-COLUMNS = tuple(c for c in COLUMNS if not c[1].endswith("fixed")) if not FIXED else \
+COLUMNS = tuple(c for c in COLUMNS if not c[1].endswith("fixed") and c[0] != "ct") if not FIXED else \
     tuple((f, t, tuple(v for v in vs if v[0] not in FADED)) for f, t, vs in COLUMNS if any(v[0] not in FADED for v in vs))
 # The codes run after the sweep (sweep_data.NEWCODES, RAMSES2): their own figure, robustness_more (the first has no room).
 COLUMNS_MORE = (("athenapk", "AthenaPK", (("athenapk_matched", "PLM/\nHLLE"), ("athenapk_best", "PPM/\nHLLD"))),
@@ -311,47 +342,51 @@ def robustness(sw, columns=None, faded_note=True):
                 rows.append(("run", (test, s, label if len(seeds) == 1 else f"{label}, seed {seeds.index(s) + 1}", indent), y));y += PITCH
         y += .55
     height = y - .55 - PITCH
-    label_w = 26.0;top, bottom = 6.9, 6.0 + 1.9*bool(FADED and faded_note)
+    label_w = 31.0;top, bottom = 9.2, 7.6 + 3.6*bool(FADED and faded_note)     # 2026-12-17: room for labels, heads, counts, a 2-line note
     unit = FULL/(label_w + width + 1.0)
     fig = plt.figure(figsize=(FULL, unit*(height + top + bottom)));ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(-label_w, width + 1.0);ax.set_ylim(height + bottom, -top);ax.axis("off")
     # column heads: the code, then its set-ups
     for fam, title, a, b in spans:
-        ax.plot([a, b], [-4.35, -4.35], color=pc.FAMILY[fam], lw=1.6, solid_capstyle="butt")
-        ax.text((a + b)/2, -4.7, title, ha="center", va="bottom", fontsize=8)
+        ax.plot([a, b], [-6.4, -6.4], color=pc.FAMILY[fam], lw=1.6, solid_capstyle="butt")
+        ax.text((a + b)/2, -6.75, title, ha="center", va="bottom", fontsize=8)
     for fam, title, variants in columns:
-        for m, text in variants:ax.text(xs[m] + (len(SLOTS) - 1)/2, -1.25, text, ha="center", va="bottom", fontsize=6.8, linespacing=.95)
+        for m, text in variants:ax.text(xs[m] + (len(SLOTS) - 1)/2, -1.1, text, ha="center", va="bottom", fontsize=6.4, linespacing=.95)
     done = {m: 0 for m in xs};planned = {m: 0 for m in xs}
     for kind, what, y in rows:
         if kind == "head":
             ax.text(-label_w + .3, y + .15, what, ha="left", va="center", fontsize=7.4, color=MUTED, style="italic");continue
         test, seed, label, indent = what
-        ax.text(-label_w + 1.6 + 1.6*indent, y, label, ha="left", va="center", fontsize=7.4)
+        ax.text(-label_w + 1.6 + 1.6*indent, y, label, ha="left", va="center", fontsize=6.9)
         for m in xs:
             for i, n in enumerate(SLOTS):
                 row = lookup((test, m, n, seed))
                 if row is None:continue
                 planned[m] += 1;done[m] += row["state"] == "done"
                 mark(ax, xs[m] + i, y, row["state"], row.get("frac"), pc.FAMILY[pc.STYLE[m][0]])
-    yb = height + 2.0
-    ax.plot([-label_w + .3, width], [yb - 1.1, yb - 1.1], color=INK, lw=.5)
-    ax.text(-label_w + .3, yb, "Finished, of the runs planned", ha="left", va="center", fontsize=7.4)
-    for m in xs:ax.text(xs[m] + (len(SLOTS) - 1)/2, yb, f"{done[m]}/{planned[m]}", ha="center", va="center", fontsize=7)
+    yb = height + 2.6
+    ax.plot([-label_w + .3, width], [yb - 1.9, yb - 1.9], color=INK, lw=.5)
+    ax.text(-label_w + .3, yb, "Finished, of the runs planned", ha="left", va="center", fontsize=6.9)
+    for m in xs:ax.text(xs[m] + (len(SLOTS) - 1)/2, yb, f"{done[m]}\n/{planned[m]}", ha="center", va="center", fontsize=6.2, linespacing=.95)
     # key
-    yk = height + 4.4;x = -label_w + .7
+    yk = height + 5.8;x = -label_w + .7
     for i in range(len(SLOTS)):mark(ax, x + i, yk, "done", None, MUTED)
-    ax.text(x + len(SLOTS) + .1, yk, r"$N = 32,\ 64,\ 128,\ 256,\ 512$", ha="left", va="center", fontsize=7)
-    x += 29.0
-    for state, frac, text, w in (("done", None, "finished", 9.5), ("stopped", .45, "solver failed; filled part: how far it got", 30.0),
-                                 ("redo", None, "being rerun", 12.0), ("skipped", None, "taken out", 0.0)):
-        mark(ax, x, yk, state, frac, MUTED);ax.text(x + 1.0, yk, text, ha="left", va="center", fontsize=7);x += w
+    # the key at the paper's small size, each entry placed after the measured width of the one before (2026-12-17)
+    rend = fig.canvas.get_renderer();per_px = (width + 1.0 + label_w)/ax.get_window_extent(rend).width
+    def key_text(x, text):
+        t = ax.text(x, yk, text, ha="left", va="center", fontsize=SMALL_PT, gid="keep_size")
+        return x + t.get_window_extent(rend).width*per_px
+    x = key_text(x + len(SLOTS) + .1, r"$N = 32,\ 64,\ 128,\ 256,\ 512$") + 3.0
+    for state, frac, text in (("done", None, "finished"), ("stopped", .45, "solver failed; filled part: how far it got"),
+                              ("redo", None, "being rerun"), ("skipped", None, "taken out")):
+        mark(ax, x, yk, state, frac, MUTED);x = key_text(x + 1.0, text) + 2.5
     if FADED and faded_note:          # the originals the fixed kernels replace in the columns
         counts = []
-        for m in dict.fromkeys(sweep_data.FIXES[f] for f in FIXED):
+        for m in dict.fromkeys(sweep_data.FIXES[f] for f in FIXED if f.startswith("glm")):
             keys = [k for k in sw.rows if k[1] == m and k[2] in SLOTS and any(k[0] == t for _, ts in TESTS for t, *_ in ts)]
             counts.append(f"{name(m).replace(' (original)', '')} {sum(sw.rows[k]['state'] == 'done' for k in keys)}/{len(keys)}")
-        ax.text(-label_w + .7, yk + 1.9, "Before the fixes (Tom Abel's original kernels), finished: " + ", ".join(counts) + ".",
-                ha="left", va="center", fontsize=7, color=MUTED)
+        ax.text(-label_w + .7, yk + 1.6, "GLM completion counts for the baseline kernels:\n" + ", ".join(counts) + ".",
+                ha="left", va="top", fontsize=SMALL_PT, color=MUTED, linespacing=1.1, gid="keep_size")
     return fig, dict(done=done, planned=planned)
 
 
@@ -426,7 +461,7 @@ def leakage(sw):
     # (a) maps of |B| at t = 3
     shown = (("athenak_reference", "Reference ($4096^2$)"), ("athenak_matched", "AthenaK PLM/HLLE"), ("glm", "GLM LLF"), ("glm_hlld", "GLM HLLD"), ("ct", "CT prototype"))
     if FIXED:                  # the cell-centred CT option is the fix for the leak
-        shown = shown[:3] + (("glm_fct16", "GLM f16, cell CT (fixed)"), ("ct_fix", "CT prototype (fixed)"))
+        shown = shown[:3] + (("glm_fct16", "GLM f16, cell CT (fixed)"), ("ct_fix", "CT prototype"))
     lo, hi = pt.KH[test]["b"];w = .158;gap = .012;x0 = .055;y0 = .615;h = w*FULL/4.55;im = None
     for i, (m, title) in enumerate(shown):
         ax = fig.add_axes([x0 + i*(w + gap), y0, w, h]);ax.set_xticks([]);ax.set_yticks([])
@@ -668,24 +703,70 @@ WP_SHOW = ("glm", "glm_fix_hll16", "glm_fix_hlld", "athenak_matched", "athenak_b
            "pluto_ct_best", "ramses_best", "ramses2_uct", "ramses2f32_uct", "enzo_ct", "castro_ppm")
 
 
-def work_precision(sw):
+# Every test of the time to accuracy (lyxia, 2026-12-17: Figure 10 "is probably my favorite ... can we add all the other
+# tests to it too?"; before: the six of WP_TESTS), by family
+WP_ALL = (("entropy", "Entropy wave"), ("alfven", "Alfvén wave"), ("alfven_oblique", "Alfvén wave, oblique"), ("fast_wave", "Fast wave"),
+          ("slow_wave", "Slow wave"), ("field_loop_novz", "Field loop"), ("field_loop_3d", "Field loop, 3D"), ("brio_wu", "Brio–Wu"),
+          ("brio_wu_rotated", "Brio–Wu at 45°"), ("toth", "Tóth shock tube"), ("blast_2d_b0", "Blast, $B = 0$"), ("blast_2d_b50", "Blast, $B = 50$"),
+          ("orszag_tang", "Orszag–Tang"), ("rotor", "Rotor"), ("kh_uniform", "Kelvin–Helmholtz"), ("current_sheet", "Current sheet"), ("gem", "GEM"))
+
+
+def work_precision(sw, *, own=False):
     """Error at the end against the cost of the run at each code's full speed (scripts/work_precision.py), one point per
-    grid; the dotted line is the error the test's yardstick, AthenaK PLM/HLLE at 256^2, reaches."""
+    grid, on every test of the time to accuracy; the dotted line is the test's yardstick, the error AthenaK PLM/HLLE
+    reaches at 256^2. 4 x 5 panels, the legend in the last row's three empty slots."""
     import work_precision as wp
     rows = wp.table(sw)
-    fig, axes = plt.subplots(2, 3, figsize=(FULL, 5.0), gridspec_kw=dict(wspace=.32, hspace=.42, left=.075, right=.99, top=.95, bottom=.2))
-    for ax, (test, title) in zip(axes.flat, WP_TESTS):
+    if own:
+        import csv
+        # Build the paired endpoints with scripts/reference_cost.py. Use the
+        # original costs and targets so only the comparison field changes.
+        with (wp.ANALYSIS.parent/"main-figures"/"reference_cost.csv").open() as f:
+            paired = {(r["test"], r["setup"], int(r["N"])):float(r["own512"]) for r in csv.DictReader(f)}
+        # Full 3D end states are kept on Sherlock. Only their magnetic
+        # differences need to travel (sherlock_moretests/loop_own.sbatch).
+        loop_file = wp.ANALYSIS/"field_loop_3d_own.csv"
+        if loop_file.is_file():
+            with loop_file.open() as f:
+                for r in csv.DictReader(f):
+                    key = ("field_loop_3d", r["setup"], int(r["N"]))
+                    if key[1] not in WP_SHOW:continue
+                    if key in paired:raise ValueError(f"Multiple endpoints for {key}")
+                    paired[key] = float(r["own512"])
+    assert len(WP_ALL) == 17 and {t for t, _ in WP_ALL} == {t for t, _ in wp.RANKED_TESTS}
+    fig, axes = plt.subplots(5, 4, figsize=(FULL, 8.4), gridspec_kw=dict(wspace=.27, hspace=.33, left=.105, right=.99, top=.975, bottom=.06))
+    for ax, (test, title) in zip(axes.flat, WP_ALL):
         row = rows.get(test)
+        if own and test == "field_loop_3d" and not loop_file.is_file():
+            ax.axis("off")
+            ax.set_title(title, pad=3)
+            ax.text(.5, .5, "No full-volume\nself-reference", ha="center", va="center", color=MUTED, transform=ax.transAxes)
+            continue
         if not row:ax.set_visible(False);continue
         for m in WP_SHOW:
             x = row["methods"].get(m)
-            if x:curve(ax, [c for _, _, c in x["points"]], [e for _, e, _ in x["points"]], m)
+            if not x:continue
+            pts = x["points"]
+            if own:
+                pts = [(n, paired[test,m,n], c) for n, _, c in pts if (test,m,n) in paired]
+            if pts:curve(ax, [c for _, _, c in pts], [e for _, e, _ in pts], m)
         ax.axhline(row["eps"], color=MUTED, lw=.7, ls=(0, (1, 2)), zorder=0)
-        ax.set_xscale("log");ax.set_yscale("log");ticks(ax);ax.set_title(title, pad=4)
-        ax.set_xlabel("cost (s): one H100, or 128 cores" if test == "kh_uniform" else "");ax.set_ylabel(r"relative $L_1$ error" if ax in axes[:, 0] else "")
-    fig.legend(handles=line_handles(WP_SHOW, extra=[Line2D([], [], color=MUTED, lw=.7, ls=(0, (1, 2)), label="AthenaK PLM/HLLE at 256²")]),
-               loc="lower center", ncol=5, columnspacing=1.0, handlelength=2.4, bbox_to_anchor=(.53, 0), fontsize=6.4)
+        ax.set_xscale("log");ax.set_yscale("log");ticks(ax);ax.set_title(title, pad=3)
+        for axis in (ax.xaxis, ax.yaxis):       # a few labelled decades; no labels on the minor ticks of narrow ranges
+            axis.set_major_locator(matplotlib.ticker.LogLocator(numticks=4));axis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    for ax in axes.flat[len(WP_ALL):]:ax.axis("off")
+    fig.text(.004, .53, r"relative $L_1$ error", rotation=90, ha="left", va="center")
+    fig.text(.54, .008, "cost (s): one H100, or 128 CPU cores", ha="center", va="bottom")
+    leg_ax = fig.add_axes([axes[4, 1].get_position().x0, axes[4, 1].get_position().y0 - .01,
+                           axes[4, 3].get_position().x1 - axes[4, 1].get_position().x0, axes[4, 1].get_position().height + .02]);leg_ax.axis("off")
+    leg_ax.legend(handles=line_handles(WP_SHOW, extra=[Line2D([], [], color=MUTED, lw=.7, ls=(0, (1, 2)), label="AthenaK PLM/HLLE at 256²")]),
+                  loc="center", ncol=3, columnspacing=.8, handlelength=2.0, handletextpad=.4, fontsize=SMALL_PT, frameon=False)
     return fig
+
+
+def work_precision_own(sw):
+    """Each setup's 512² endpoint restricted to the measured grid."""
+    return work_precision(sw, own=True)
 
 
 WP_PAIR = {"order": ("o", True), "all": ("D", True), "solver": ("s", False), "precision": ("^", False)}      # marker, filled
@@ -697,7 +778,7 @@ def order_tradeoff(sw):
     reaches that error already on its coarsest grid (a lower bound)."""
     import work_precision as wp
     rows = wp.table(sw);tests = [t for t, _ in wp.TESTS if t in rows and t != "current_sheet"]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(FULL, 4.3), sharey=True, gridspec_kw=dict(wspace=.08, left=.15, right=.99, top=.93, bottom=.25))
+    fig, (a, b) = plt.subplots(1, 2, figsize=(FULL, 4.3), sharey=True, gridspec_kw=dict(wspace=.08, left=.22, right=.99, top=.93, bottom=.25))
     off = np.linspace(-.28, .28, len(wp.PAIRS))
     for k, (kind, lo, hi, label) in enumerate(wp.PAIRS):
         mk, filled = WP_PAIR[kind];c = color(hi)
@@ -711,7 +792,7 @@ def order_tradeoff(sw):
         ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator([.1, .3, 1, 3, 10, 30, 100] if ax is a else [.5, 1, 2, 4, 8]))
         ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"));ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
         for i in range(len(tests)):ax.axhline(i + .5, color=RULE, lw=.4)
-    a.set_yticks(range(len(tests)));a.set_yticklabels([t.replace("_", " ") for t in tests]);a.set_ylim(len(tests) - .5, -.5)
+    a.set_yticks(range(len(tests)));a.set_yticklabels([__import__("build_benchmark").TEST_LABELS.get(t, t.replace("_", " ")) for t in tests]);a.set_ylim(len(tests) - .5, -.5)
     a.set_xlabel("← the lower set-up is cheaper · the higher set-up is cheaper →", fontsize=7.5)
     hs = [Line2D([], [], color=color(hi), marker=WP_PAIR[kind][0], ls="", mfc=color(hi) if WP_PAIR[kind][1] else "white", mew=.9, label=label)
           for kind, lo, hi, label in wp.PAIRS]
@@ -728,7 +809,7 @@ def factorial(sw):
     code stopped short), which needs no cost model. K11 (sec. 6) could only correlate such design choices across codes."""
     import work_precision as wp
     rows = wp.table(sw);tests = [t for t, _ in wp.TESTS if t in rows and t != "current_sheet"]
-    fig, (a, b) = plt.subplots(1, 2, figsize=(FULL, 4.4), sharey=True, gridspec_kw=dict(wspace=.08, left=.15, right=.99, top=.93, bottom=.22))
+    fig, (a, b) = plt.subplots(1, 2, figsize=(FULL, 4.4), sharey=True, gridspec_kw=dict(wspace=.08, left=.22, right=.99, top=.93, bottom=.22))
     codes = [(name, cells, color(cells[-1] if cells[-1] in pc.STYLE else cells[0])) for name, cells in wp.GRID]
     off = np.linspace(-.27, .27, 2*len(codes))
     for c, (name, cells, col) in enumerate(codes):
@@ -743,16 +824,16 @@ def factorial(sw):
                     b.plot(min(v, 250), y, marker=">" if off_scale else mk, ms=4.4, color=col, mfc=col if j == 0 else "white", mew=.9, ls="")
                     if off_scale:b.annotate(f"{v:.0e}".replace("e+0", "e").replace("e+", "e"), (250, y), xytext=(-6, 0), textcoords="offset points",
                                             ha="right", va="center", fontsize=6.5, color=col)
-    for ax, head in ((a, "(a) cost to the yardstick error: before ÷ after"), (b, "(b) error at the finest grid: before ÷ after")):
+    for ax, head in ((a, "(a) cost to the target error: before ÷ after"), (b, "(b) error at the finest grid: before ÷ after")):
         ax.axvline(1, color=MUTED, lw=.7);ax.set_xscale("log");ticks(ax);ax.set_title(head, loc="left", pad=4, fontsize=8.5)
         ax.set_xlim(0.08, 300)
         ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator([.1, .3, 1, 3, 10, 30, 100]))
         ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"));ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
         for i in range(len(tests)):ax.axhline(i + .5, color=RULE, lw=.4)
-    a.set_yticks(range(len(tests)));a.set_yticklabels([t.replace("_", " ") for t in tests]);a.set_ylim(len(tests) - .5, -.5)
+    a.set_yticks(range(len(tests)));a.set_yticklabels([__import__("build_benchmark").TEST_LABELS.get(t, t.replace("_", " ")) for t in tests]);a.set_ylim(len(tests) - .5, -.5)
     a.set_xlabel("← the change costs more · the change pays →", fontsize=7.5)
-    hs = [Line2D([], [], color=col, marker="o", ls="", mew=.9, label=f"{name}: PLM → PPM (HLL-family)") for name, _, col in codes]
-    hs += [Line2D([], [], color=col, marker="s", ls="", mfc="white", mew=.9, label=f"{name}: HLL-family → HLLD (PLM)") for name, _, col in codes]
+    hs = [Line2D([], [], color=col, marker="o", ls="", mew=.9, label=f"{name.replace('Abel GLM', 'GLM kernel')}: PLM → PPM (HLL-family)") for name, _, col in codes]
+    hs += [Line2D([], [], color=col, marker="s", ls="", mfc="white", mew=.9, label=f"{name.replace('Abel GLM', 'GLM kernel')}: HLL-family → HLLD (PLM)") for name, _, col in codes]
     fig.legend(handles=hs, loc="lower center", ncol=2, columnspacing=1.6, bbox_to_anchor=(.55, 0), fontsize=7)
     return fig
 
@@ -793,8 +874,8 @@ def driven(sw):
     sets = (("ramses2-uct", "RAMSES II UCT-HLLD (MHD, $B=0$)", pc.color("ramses2_uct"), "D"),
             ("ramsesfix-best", "RAMSES HLLC, MonCen (hydro)", pc.color("ramses_best"), "s"),
             ("ramsesfix-matched", "RAMSES HLL, minmod (hydro)", pc.color("ramses_matched"), "v"),
-            ("gpu-hydro", "Abel et al. Euler kernel (hydro)", tint(pc.color("glm"), .35), "o"),
-            ("gpu-glm", "Abel et al. GLM kernel (MHD, $B=0$)", pc.color("glm"), "^"))
+            ("gpu-hydro", "GLM Euler kernel (hydro)", tint(pc.color("glm"), .35), "o"),
+            ("gpu-glm", "GLM kernel (MHD, $B=0$)", pc.color("glm"), "^"))
     def mean_of(k, m, n):
         v = [float(r["re_eff"]) for r in rows if kind(r) == k and r["mach_target"] == str(m) and r["N"] == str(n)]
         return statistics.mean(v) if v else np.nan
@@ -822,8 +903,10 @@ def driven(sw):
 
 
 def precision_floor(sw):
-    """End-time L1 error of the entropy wave against grid, double (filled) and single precision (open), for the second-order
-    and the high-order set-ups of AthenaK and AthenaPK (run.toml errors): the round-off floor of single precision."""
+    """End-time L1 error of the entropy wave against grid. (a) Double (filled) and single precision (open) for the
+    second-order and high-order set-ups of AthenaK and AthenaPK: the round-off floor of single precision. (b) The GLM
+    kernel's PLM/HLL scheme with its shared-memory tiles stored in Float32, in Float16 relative to a per-tile anchor, and
+    in plain Float16 (the production kernel); arithmetic and the global state are Float32 in all three (run.toml errors)."""
     import tomllib
     def err(m, n):
         p = sw.path("entropy", m, n, "run.toml", 42)
@@ -833,30 +916,91 @@ def precision_floor(sw):
         fr = [f for f in r["frames"] if f.get("errors") and abs(f["time"] - r["t_end_requested"]) < 1e-6]
         return fr[-1]["errors"]["density_relative_L1"] if fr else np.nan
     ns = (32, 64, 128, 256, 512)
-    fig, ax = plt.subplots(figsize=(COLUMN, 2.7), layout="constrained")
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(FULL, 2.6), layout="constrained")
     for m in ("athenak_matched", "athenak_best", "athenapk_matched", "athenapk_best"):
         c = pc.color(m);code, v = m.split("_")
         ax.plot(ns, [err(m, n) for n in ns], color=c, marker=pc.STYLE[m][4], markerfacecolor=c, linestyle="-", markeredgewidth=.9, label=name(m) + ", fp64")
         ax.plot(ns, [err(f"{code}f32_{v}", n) for n in ns], color=c, marker=pc.STYLE[m][4], markerfacecolor="white", linestyle=":", markeredgewidth=.9)
+    c = pc.color("athenapk_best")       # the compensated update (athenapk/patch_compensated.py; 2026-12-08)
+    ax.plot(ns, [err("athenapkf32_best_comp", n) for n in ns], color=c, marker=pc.STYLE["athenapk_best"][4], markerfacecolor=tint(c, .55),
+            linestyle="-.", markeredgewidth=.9, label="AthenaPK PPM, fp32 compensated")
     n = np.array(ns, float);ax.plot(n, 6e-8*2.2*n, color=MUTED, lw=.7, ls="--")
     ax.text(150, 6e-8*2.2*150*0.42, r"$\propto N$", color=MUTED, fontsize=7)
-    ax.set_xscale("log", base=2);ax.set_yscale("log");ax.set_xticks(ns);ax.set_xticklabels([str(x) for x in ns]);ax.minorticks_off()
-    ax.set_xlabel("$N$ (cells per side)");ax.set_ylabel("entropy wave, density $L_1$ error")
-    ax.legend(handles=ax.get_legend_handles_labels()[0] + [Line2D([], [], color=INK, marker="o", markerfacecolor="white", linestyle=":", label="the same in fp32")],
-              fontsize=6.2, loc="lower left", handlelength=2.2);ticks(ax)
+    hs = ax.get_legend_handles_labels()[0]
+    ax.legend(handles=hs[:-1] + [Line2D([], [], color=INK, marker="o", markerfacecolor="white", linestyle=":", label="the same in fp32"), hs[-1]],
+              fontsize=6.2, loc="lower left", handlelength=2.2)
+    c = pc.color("glm_fix_hll16")
+    for m, label, ls, mk, face, col in (("glm_fix_hll32", "fp32 tiles", "-", "s", c, c),
+                                        ("glm_fix_hll16", "f16 tiles, relative to an anchor", "--", "o", "white", c),
+                                        ("glm_hll16", "f16 tiles, rounded (production)", ":", "o", "white", tint(c, .5))):
+        bx.plot(ns, [err(m, n) for n in ns], color=col, marker=mk, markerfacecolor=face, linestyle=ls, markeredgewidth=.9, label=label)
+    bx.plot(n, 3.23e-3*(n/32)**-2, color=MUTED, lw=.7, ls="--");bx.text(200, 3.23e-3*(200/32)**-2*0.38, r"$\propto N^{-2}$", color=MUTED, fontsize=7)
+    bx.legend(fontsize=6.2, loc="lower left", handlelength=2.2, title="GLM kernel, PLM/HLL", title_fontsize=6.4)
+    for a, t in ((ax, "(a) double and single precision"), (bx, "(b) single and half precision")):
+        a.set_xscale("log", base=2);a.set_yscale("log");a.set_xticks(ns);a.set_xticklabels([str(x) for x in ns]);a.minorticks_off()
+        a.set_xlabel("$N$ (cells per side)");a.set_title(t, fontsize=7.5, loc="left");ticks(a)
+    ax.set_ylabel("entropy wave, density $L_1$ error");bx.set_ylabel("entropy wave, density $L_1$ error")
+    return fig
+
+
+PRECISION_MORE = (("alfven", "Alfvén wave", "magnetic"), ("alfven_oblique", "Alfvén wave, oblique", "magnetic"),
+                  ("field_loop_novz", "Field loop", "magnetic"), ("orszag_tang", "Orszag–Tang", "density"))
+
+
+def precision_floor_more(sw):
+    """Figure 3 (precision_floor) on four other tests: end-time relative L1 error against grid. Top: the second-order and
+    high-order setups of AthenaK and AthenaPK in fp64 (filled, solid) and fp32 (open, dotted), and AthenaPK's PPM in fp32
+    with the compensated update where it ran (the smooth waves). Bottom: the GLM kernel's PLM/HLL scheme with fp32 tiles,
+    f16 tiles relative to an anchor, and f16 tiles rounded (the production kernel). Errors from the analysis (data.json),
+    against the exact solution (the waves, the field loop) or AthenaK at 4096^2 (Orszag-Tang)."""
+    ns = (32, 64, 128, 256, 512)
+    fig, axs = plt.subplots(2, len(PRECISION_MORE), figsize=(FULL, 4.3), layout="constrained")
+    for j, (test, title, kind) in enumerate(PRECISION_MORE):
+        E = {n: endpoint_errors(test, n, kind) for n in ns}
+        get = lambda m: [E[n].get(m, np.nan) for n in ns]
+        ax, bx = axs[0, j], axs[1, j]
+        for m in ("athenak_matched", "athenak_best", "athenapk_matched", "athenapk_best"):
+            c = pc.color(m);code, v = m.split("_");mk = pc.STYLE[m][4]
+            ax.plot(ns, get(f"{code}f32_{v}"), color=c, marker=mk, markerfacecolor="white", linestyle=":", markeredgewidth=.9, ms=4.6)
+            ax.plot(ns, get(m), color=c, marker=mk, markerfacecolor=c, linestyle="-", markeredgewidth=.9, ms=3.2, label=name(m) + ", fp64")
+        comp = get("athenapkf32_best_comp");c = pc.color("athenapk_best")
+        if np.isfinite(comp).any():
+            ax.plot(ns, comp, color=c, marker=pc.STYLE["athenapk_best"][4], markerfacecolor=tint(c, .55), linestyle="-.", markeredgewidth=.9, ms=4,
+                    label="AthenaPK PPM, fp32 compensated")
+        c = pc.color("glm_fix_hll16")
+        for m, label, ls, mk, face, col in (("glm_fix_hll32", "fp32 tiles", "-", "s", c, c),
+                                            ("glm_fix_hll16", "f16 tiles, relative to an anchor", "--", "o", "white", c),
+                                            ("glm_hll16", "f16 tiles, rounded (production)", ":", "o", "white", tint(c, .5))):
+            bx.plot(ns, get(m), color=col, marker=mk, markerfacecolor=face, linestyle=ls, markeredgewidth=.9, ms=4, label=label)
+        y0 = get("glm_fix_hll32")[0]
+        if np.isfinite(y0) and test.startswith("alfven"):bx.plot(ns, [y0*(n/32)**-2 for n in ns], color=MUTED, lw=.7, ls="--", label=r"$\propto N^{-2}$")
+        ax.set_title(title, fontsize=7.5)
+        for a in (ax, bx):
+            a.set_xscale("log", base=2);a.set_yscale("log");a.set_xticks(ns);a.set_xticklabels([str(x) for x in ns]);a.minorticks_off();ticks(a)
+            a.tick_params(labelsize=6.5)
+        bx.set_xlabel("$N$ (cells per side)", fontsize=7)
+        if j == 0:
+            ax.set_ylabel("(a) fp64 and fp32 builds\nend-time $L_1$ error", fontsize=7);bx.set_ylabel("(b) GLM kernel tiles\nend-time $L_1$ error", fontsize=7)
+    ha = axs[0, 0].get_legend_handles_labels()[0];hb = axs[1, 0].get_legend_handles_labels()[0]
+    ha = ha[:4] + [Line2D([], [], color=INK, marker="o", markerfacecolor="white", linestyle=":", label="the same in fp32")] + ha[4:]
+    if not any(h.get_label().startswith("$") for h in hb):hb = hb + [Line2D([], [], color=MUTED, lw=.7, ls="--", label=r"$\propto N^{-2}$")]
+    fig.legend(handles=ha, loc="outside upper center", ncol=3, fontsize=6, handlelength=2.0, columnspacing=1.2)
+    fig.legend(handles=hb, loc="outside lower center", ncol=4, fontsize=6, handlelength=2.0, columnspacing=.8, title="GLM kernel, PLM/HLL", title_fontsize=6.2)
     return fig
 
 
 def mhdale(sw):
-    """MHD-ALE at fixed grid: the published runs (cell values as initial state), the projected initial state, and the
+    """MHD-ALE at fixed grid: the original benchmark runs (cell averages as initial state), the projected initial state, and the
     projected state on degree-4/3 elements four cells wide, against the spread of every other set-up (grey band: their
     10th to 90th percentile; line: median). test_diagnostics computes every error."""
     import tomllib
     import test_diagnostics as td
     D = td.Data()
-    tests = (("entropy", "entropy wave"), ("blast_2d_b50", r"blast, $B_0=50/\sqrt{4\pi}$"), ("rotor", "rotor"), ("gem", "GEM reconnection"))
-    var = (("ale", "published (cell values)", "o"), ("ale_l2", "projected initial state", "s"), ("ale_l2_q4", "projected, degree 4/3, $N/4$ elements", "D"))
+    tests = (("entropy", "entropy wave"), ("orszag_tang", "Orszag–Tang"), ("kh_uniform", "uniform KH"), ("gem", "GEM reconnection"))
+    var = (("ale", "original benchmark (cell averages)", "o"), ("ale_l2", "projected initial state", "s"), ("ale_l2_q4", "projected, degree 4/3, $N/4$ elements", "D"))
     def endpoint(test, n, v):
+        from ale_paper_audit import eligible
+        if not eligible("baseline" if v=="ale" else "projection",test,n,v):return np.nan
         base = sw.results if v == "ale" else sweep_data.ROOT/"mhdale_l2_results"
         p = base/f"{test}-mhdale-{v}-run-N{n}-s42/data/mhdale_{v}_r1"
         if not (p/"run.toml").is_file():return np.nan
@@ -899,66 +1043,154 @@ def mhdale(sw):
 ACC_BEST = (("athenak_best", "o"), ("athenapp_best", "s"), ("athenapk_best", "D"), ("cholla_ppmc", "^"), ("pluto_ct_best", "v"),
             ("ramses_best", "<"), ("ramses2_uct", ">"), ("enzo_ct", "p"), ("arepo_moving", "h"),
             ("gizmo_mfm", "*"), ("phantom_sph", "P"), ("mhdale_ale", "X"), ("castro_ppm", "8"), ("nyx_ppm", "H"))
-ACC_ABEL = (("glm", "x"), ("glm_hll16", "o"), ("glm_fix_hll16", "o"), ("glm_fix_hlld", "s"), ("ct_fix", "d"))
+ACC_ABEL = (("glm", "x"), ("glm_fix_hll16", "o"), ("glm_fix_hlld", "s"), ("ct_fix", "d"))      # after the fixes (Appendix app:faults) only
 
 
-def accuracy_all(sw):
-    """End-time error of every code's recommended set-up and of Abel et al.'s kernels on the planar tests at 256^2 and
-    512^2, each over the median of the same-order CT set-ups (AthenaK, RAMSES and Athena++ matched) on that test."""
-    sets = ACC_ABEL + ACC_BEST
-    fig, axes = plt.subplots(1, 2, figsize=(FULL, 4.6), sharey=True)
-    rows = list(range(len(ACCURACY)))[::-1];top = [10.0];low = [.1]
-    for ax, n in zip(axes, (256, 512)):
-        ax.axvspan(1/1.25, 1.25, color=pc.PANEL, lw=0);ax.axvline(1, color=MUTED, lw=.7)
-        for y, (test, label, kind) in zip(rows, ACCURACY):
-            err = endpoint_errors(test, n, kind);base = [err[m] for m in MATCHED if m in err]
-            if len(base) < 2:continue
-            ref = statistics.median(base)
+ACC_EXACT = ("entropy", "alfven", "alfven_oblique", "field_loop_novz")   # exact solutions; the rest: AthenaK at 4096^2
+ACC_UNITY = .3                                                            # shaded from here: an error of order unity
+
+
+def accuracy_all(sw, paired=None, grid=256, tests=None, exact=ACC_EXACT):
+    """End-time fractional error (relative L1) of every code's recommended set-up and of Abel et al.'s kernels on the
+    planar tests at 256^2 and 512^2. A grey tick on each row marks the median of the same-order CT set-ups (AthenaK,
+    RAMSES and Athena++ matched); the shaded band is an error of order unity; the line separates the tests measured
+    against an exact solution (above) from those measured against AthenaK at 4096^2 (below)."""
+    sets = ACC_ABEL + ACC_BEST;tests = tuple(tests or ACCURACY)     # tests: figure1_reference.py adds Toth's tube
+    # exact: the tests measured against an exact solution, first; the figure grows with the rows (15 rows: 4.6 in)
+    fig, axes = plt.subplots(1, 2, figsize=(FULL, 4.6 + .2*max(0, len(tests) - 15)), sharey=True)
+    rows = list(range(len(tests)))[::-1];low = [1e-3]
+    split = rows[len(exact) - 1] - .5
+    assert [t for t, _, _ in tests[:len(exact)]] == list(exact)
+    for col, (ax, n) in enumerate(zip(axes, (256, 512) if paired is None else (grid, grid))):
+        ax.axvspan(ACC_UNITY, 10, color=pc.PANEL, lw=0);ax.axhline(split, color=MUTED, lw=.5, ls=(0, (3, 2)))
+        for y, (test, label, kind) in zip(rows, tests):
+            err = endpoint_errors(test, n, kind) if paired is None else paired[col][test]
+            base = [err[m] for m in MATCHED if m in err]
+            if len(base) >= 2:
+                ref = statistics.median(base);ax.plot([ref, ref], [y - .34, y + .34], color=MUTED, lw=1.1, zorder=1)
             for k, (m, mk) in enumerate(sets):
                 if m not in err:continue
-                off = (k - (len(sets) - 1)/2)*.04;r = err[m]/ref;top.append(r);low.append(r)
+                off = (k - (len(sets) - 1)/2)*.04;low.append(err[m])
                 faded = m == "glm_hll16"
-                ax.plot(r, y + off, ls="", marker=mk, color=tint(pc.color(m), .5) if faded else pc.color(m), ms=3.4,
+                ax.plot(err[m], y + off, ls="", marker=mk, color=tint(pc.color(m), .5) if faded else pc.color(m), ms=3.4,
                         markerfacecolor="white" if m.startswith(("glm", "ct")) and m != "glm" else pc.color(m), markeredgewidth=.8)
         ax.set_xscale("log");ax.set_title(f"${n}^2$", pad=4);ax.grid(False)
-        ax.set_xlabel("error / median of the second-order CT set-ups");ticks(ax)
-    for ax in axes:ax.set_xlim(.6*min(low), 1.6*max(top))
-    axes[0].set_yticks(rows);axes[0].set_yticklabels([label for _, label, _ in ACCURACY]);axes[0].set_ylim(-.7, len(ACCURACY) - .3)
+        ax.set_xlabel(r"fractional error $\langle|q-q_{\rm ref}|\rangle/\langle|q_{\rm ref}|\rangle$");ticks(ax)
+        if paired is not None:
+            ax.set_title((rf"(a)  ${n}^2$ vs. common reference" if col==0 else
+                          rf"(b)  ${n}^2$ vs. same setup at $512^2$"), pad=6, fontsize=9.5)
+            ax.set_xlabel("Fractional $L_1$ error" if col==0 else "Fractional $L_1$ difference")
+            if col:continue
+        ax.text(.015, split + .12, "exact solution", transform=ax.get_yaxis_transform(), ha="left", va="bottom", fontsize=6, color=MUTED)
+        ax.text(.015, split - .12, "AthenaK at $4096^2$", transform=ax.get_yaxis_transform(), ha="left", va="top", fontsize=6, color=MUTED)
+    for ax in axes:
+        ax.set_xlim(.4*(min(low) if paired is None else 9e-9), 3);ax.text(np.sqrt(ACC_UNITY*3), len(tests) - .55, "order\nunity", ha="center", va="top",
+                                            fontsize=6, color=MUTED, linespacing=.9)
+    axes[0].set_yticks(rows);axes[0].set_yticklabels([label for _, label, _ in tests]);axes[0].set_ylim(-.7, len(tests) - .3)
     for ax in axes:ax.tick_params(axis="y", length=0)
     hs = [Line2D([], [], ls="", marker=mk, color=tint(pc.color(m), .5) if m == "glm_hll16" else pc.color(m), ms=4,
                  markerfacecolor="white" if m.startswith(("glm", "ct")) and m != "glm" else pc.color(m), markeredgewidth=.8,
                  label=pc.plain(pc.STYLE[m][2]) + (" (original)" if m == "glm_hll16" else "")) for m, mk in sets]
-    fig.legend(handles=hs, loc="lower center", ncol=6, bbox_to_anchor=(.5, -.01), fontsize=6.6, handletextpad=.2, columnspacing=.9)
-    fig.tight_layout(rect=(0, .12, 1, 1))
+    fit_text(fig, FULL)                         # the paper's text sizes before the layout is made (2026-12-17)
+    fig.legend(handles=hs, loc="lower center", ncol=5, bbox_to_anchor=(.5, -.01), fontsize=SMALL_PT, handletextpad=.2, columnspacing=.9)
+    fig.tight_layout(rect=(0, .14, 1, 1))
     return fig
+
+
+def place_labels(fig, ax, pts, fontsize=7.0, fine=False):     # 7 pt (2026-12-17; was 6.2): below SMALL_PT so ~40 names fit
+    """Name every point with no name overlapping another name, a marker, the legend or the frame (lyxia, 2026-12-10: "fix the
+    labels"). pts: (x, y, marker size in points, name). Each name tries offsets around its point, nearest first, the most
+    crowded points first; a name set away from its point gets a thin leader line."""
+    fig.canvas.draw();fig.set_layout_engine("none");rend = fig.canvas.get_renderer();k = fig.dpi/72
+    frame = ax.get_window_extent(rend);xy = [ax.transData.transform((x, y)) for x, y, _, _ in pts]
+    taken = [(px - ms*k/2 - 1, py - ms*k/2 - 1, px + ms*k/2 + 1, py + ms*k/2 + 1) for (px, py), (_, _, ms, _) in zip(xy, pts)]
+    if ax.get_legend():l = ax.get_legend().get_window_extent(rend);taken.append((l.x0, l.y0, l.x1, l.y1))
+    def free(b):
+        return (b[0] > frame.x0 + 3 and b[2] < frame.x1 - 3 and b[1] > frame.y0 + 3 and b[3] < frame.y1 - 3
+                and all(b[2] < t[0] or b[0] > t[2] or b[3] < t[1] or b[1] > t[3] for t in taken))
+    crowd = [sum(np.hypot(*(q - p)) < 60*k for q in xy) for p in xy]
+    angles = (0, 180, 25, -25, 155, -155, 90, -90, 55, -55, 125, -125) + ((12, -12, 168, -168, 40, -40, 140, -140, 70, -70, 110, -110) if fine else ())
+    for i in sorted(range(len(pts)), key=lambda i: -crowd[i]):
+        x, y, ms, label = pts[i];(px, py) = xy[i];r0 = ms/2 + 1.5
+        t = ax.text(0, 0, label, fontsize=fontsize);bb = t.get_window_extent(rend);t.remove();w, h = bb.width, bb.height
+        choice = None
+        for d in (0, 4, 9, 15, 23, 33, 45, 60) + ((75, 90) if fine else ()):
+            for a in angles:
+                c, sn = np.cos(np.radians(a)), np.sin(np.radians(a))
+                dx, dy = (r0 + d)*c*k, (r0 + d)*sn*k
+                ha = "left" if c > .3 else "right" if c < -.3 else "center";va = "bottom" if sn > .3 else "top" if sn < -.3 else "center"
+                x0 = px + dx - (0 if ha == "left" else w if ha == "right" else w/2);y0 = py + dy - (0 if va == "bottom" else h if va == "top" else h/2)
+                box = (x0 - 1, y0 - 1, x0 + w + 1, y0 + h + 1)
+                if free(box):choice = (dx/k, dy/k, ha, va, d, box);break
+            if choice:break
+        if not choice:print(f"rate_accuracy: no free place for {label}");continue
+        dx, dy, ha, va, d, box = choice;taken.append(box)
+        def gap(q):return np.hypot(max(box[0] - q[0], 0, q[0] - box[2]), max(box[1] - q[1], 0, q[1] - box[3]))
+        near = min((gap(q) for j, q in enumerate(xy) if j != i), default=np.inf) < gap(xy[i]) + 3*k   # another point as close
+        ax.annotate(label, (x, y), xytext=(dx, dy), textcoords="offset points", ha=ha, va=va, fontsize=fontsize, color=INK, gid="keep_size",
+                    arrowprops=dict(arrowstyle="-", lw=.35, color=MUTED, shrinkA=0, shrinkB=ms/2 + .5) if d > 4 or near else None)
 
 
 def rate_accuracy(sw):
     """Every setup: its rate of cell updates at full occupancy (per H100, or per 128-core node) against its median time to
     the yardstick accuracy over the least (build_benchmark.time_ratio); filled GPU, open CPU; marker size grows with the
-    number of tests on which it reached the yardstick."""
+    number of tests on which it reached the yardstick. Full width since 2026-12-10, so every setup can be named."""
     import json
     import build_benchmark as bb
     import work_precision as wp
-    rows = json.loads(bb.DATA.read_text());tests, methods, fastest = bb.setups(rows)
-    fig, ax = plt.subplots(figsize=(COLUMN, 3.3), layout="constrained")
-    lab = {"ramses2f32_uct": "RAMSES II UCT-HLLD fp32", "ramses2_uct": "RAMSES II UCT-HLLD", "glm": "GLM LLF", "glm_fix_hlld": "GLM HLLD",
-           "cholla_ppmc": "Cholla PPMC", "athenak_best": "AthenaK PPM4", "athenak_matched": "AthenaK PLM", "athenapk_best": "AthenaPK PPM",
-           "athenapp_best": "Athena++ PPM", "ramses_best": "RAMSES HLLD", "enzo_ct": "Enzo CT", "phantom_sph": "Phantom", "pluto_ct_best": "gPLUTO CT",
-           "castro_ppm": "Castro PPM", "nyx_ppm": "Nyx PPM"}
+    rows = json.loads(bb.DATA.read_text());tests, methods, fastest = bb.setups(rows, pc.PAPER_SETUPS)
+    fig, ax = plt.subplots(figsize=(FULL, 3.9), layout="constrained");pts = []
     for m in methods:
         med, n, ran = bb.time_ratio(rows, tests, fastest, m);r = wp.full_rate(sw, m)
         if not med or not r:continue
-        cpu = any("CPU" in (x.get("resource") or "") for x in wp.runs_of(r[1].split()[0]).values() if x["method"] == m)
-        rate = r[0]*(128 if cpu else 1);c = pc.color(m)
-        ax.plot(rate, med, ls="", marker="s" if cpu else "o", ms=2.2 + 3.5*n/len(tests), color=c, markerfacecolor="white" if cpu else c, markeredgewidth=.8)
-        off = {"cholla_ppmc": (4, -7), "athenak_best": (-34, 5), "enzo_ct": (2, 5), "ramses_best": (4, -6), "glm_fix_hlld": (5, -1),
-               "athenapp_best": (4, -1), "pluto_ct_best": (4, -1), "castro_ppm": (-34, 1), "nyx_ppm": (4, 1), "athenapk_best": (-40, -3)}.get(m, (3, 2))
-        if m in lab:ax.annotate(lab[m], (rate, med), xytext=off, textcoords="offset points", fontsize=5.6, color=INK)
-    ax.set_xscale("log");ax.set_yscale("log");ticks(ax)
+        cpu = m.startswith(wp.CPU_PREFIXES) or any("CPU" in (x.get("resource") or "") for x in wp.runs_of(r[1].split()[0]).values() if x["method"] == m)
+        rate = r[0]*(128 if cpu else 1);c = pc.color(m);ms = 2.4 + 3.8*n/len(tests)      # (AREPO's 3D runs are not in runs_of)
+        ax.plot(rate, med, ls="", marker="s" if cpu else "o", ms=ms, color=c, markerfacecolor="white" if cpu else c, markeredgewidth=.8)
+        pts.append((rate, med, ms, name(m)))
+    ax.set_xscale("log");ax.set_yscale("log");ticks(ax);ax.set_xlim(5e5, 4e9);ax.set_ylim(.45, 6e3)
     ax.set_xlabel("cell updates per second (one H100, or one 128-core node)");ax.set_ylabel("time to accuracy / least")
     ax.legend(handles=[Line2D([], [], ls="", marker="o", color=MUTED, label="GPU"), Line2D([], [], ls="", marker="s", color=MUTED, markerfacecolor="white", label="CPU (128 cores)")],
               loc="upper right", fontsize=6.5)
+    place_labels(fig, ax, pts, fine=True)
+    return fig
+
+
+CPU_CODES = ("athenapp", "ramses", "enzo", "arepo", "gizmo", "mhdale", "phantom")
+
+
+def accuracy_time(sw, n=256):
+    """Every setup of Figure 4: its median time to the yardstick accuracy over the least (x, as Figure 4's y) against its
+    median end-time error at n^2 over the planar tests, each over the median of the same-order CT setups on that test
+    (Figure 1's measure; y). lyxia, 2026-12-10: "like figure 4 but time to accuracy on x and error on y"."""
+    import json
+    import build_benchmark as bb
+    rows = json.loads(bb.DATA.read_text());tests, methods, fastest = bb.setups(rows, pc.PAPER_SETUPS)
+    ratios = {}
+    for test, _, kind in ACCURACY:
+        err = endpoint_errors(test, n, kind);base = [err[m] for m in MATCHED if m in err]
+        if len(base) < 2:continue
+        ref = statistics.median(base)
+        for m, e in err.items():ratios.setdefault(m, []).append(e/ref)
+    fig, ax = plt.subplots(figsize=(FULL, 4.8), layout="constrained");pts = []
+    for m in methods:
+        med, k, ran = bb.time_ratio(rows, tests, fastest, m)
+        if not med or len(ratios.get(m, [])) < 3:continue
+        y = statistics.median(ratios[m]);cpu = m.split("_")[0] in CPU_CODES;c = pc.color(m)
+        ms = 2.4 + 3.8*len(ratios[m])/len(ACCURACY)
+        ax.plot(med, y, ls="", marker="s" if cpu else "o", ms=ms, color=c, markerfacecolor="white" if cpu else c, markeredgewidth=.8)
+        pts.append((med, y, ms, name(m)))
+    ax.axhline(1, color=MUTED, lw=.6, ls=(0, (1, 2)), zorder=0)
+    ax.set_xscale("log");ax.set_yscale("log");ticks(ax)
+    xs = [p[0] for p in pts];ys = [p[1] for p in pts]
+    ax.set_xlim(min(xs)/3, max(xs)*2.5);ax.set_ylim(min(ys)/1.3, max(ys)*1.3)
+    yt = [v for v in (.3, .4, .5, .6, .7, .8, 1, 1.25, 1.5, 2, 3) if min(ys)/1.3 <= v <= max(ys)*1.3]
+    ax.set_yticks(yt);ax.set_yticklabels([f"{v:g}" for v in yt]);ax.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    ax.set_xlabel("time to accuracy / least (median over the tests reached)")
+    ax.set_ylabel(f"error at ${n}^2$ / median of the second-order CT setups")
+    ax.legend(handles=[Line2D([], [], ls="", marker="o", color=MUTED, label="GPU (one H100)"),
+                       Line2D([], [], ls="", marker="s", color=MUTED, markerfacecolor="white", label="CPU (128 cores)")],
+              loc="upper left", fontsize=6.5)
+    place_labels(fig, ax, pts, fine=True)
     return fig
 
 
@@ -993,7 +1225,114 @@ def convergence_all(sw):
     return fig
 
 
-FIGURES.update(driven=driven, precision_floor=precision_floor, mhdale=mhdale, accuracy_all=accuracy_all, rate_accuracy=rate_accuracy, convergence_all=convergence_all)
+def added_tests(sw):
+    """The three tests added on 2026-12-14 (scripts/added_tests.py), with the set-ups and symbols of Figure 2: end-time
+    density error against resolution on the fast and slow waves, and on Toth's shock tube the mean departure of the field
+    along the flow from its exact, constant value between the shocks."""
+    import added_tests as A
+    T = A.table();ns_all = A.GRIDS
+    sets = (("athenak_matched", "s"),) + tuple((m, mk) for m, mk in ACC_ABEL) + ACC_BEST
+    fig, axes = plt.subplots(1, 3, figsize=(FULL, 3.3))
+    titles = ("Fast wave", "Slow wave", "Tóth shock tube at a (1,2) tilt")
+    for ax, key, title in zip(axes, ("fast_wave", "slow_wave", "toth"), titles):
+        top = 0
+        for m, mk in sets:
+            e = T.get(m, {}).get(key, {})
+            pts = [(n, (e[n][1] if key == "toth" else e[n])) for n in ns_all if n in e]
+            if len(pts) < 2:continue
+            x, y = zip(*pts);c = pc.color(m);top = max(top, y[0])
+            ax.plot(x, y, color=c, marker=mk, ms=3.2, lw=.9, markerfacecolor="white" if m.startswith(("glm", "ct")) and m != "glm" else c,
+                    markeredgewidth=.8, ls="--" if m == "athenak_matched" else "-")
+        n = np.array([32.0, 512.0])
+        for k, ls in ((1, (0, (1, 2))), (2, (0, (4, 2)))):
+            ax.plot(n, 2*top*(32/n)**k, color=MUTED, lw=.6, ls=ls)
+        if key == "slow_wave":ax.axhline(A.NO_WAVE, color=MUTED, lw=.6, ls=(0, (6, 2, 1, 2)))
+        ax.set_xscale("log", base=2);ax.set_yscale("log");ax.set_xticks(ns_all);ax.set_xticklabels([str(v) for v in ns_all])
+        ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator());ax.set_title(title, pad=4);ax.set_xlabel("$N$");ticks(ax)
+    axes[0].set_ylabel("end-time relative $L_1$ density error")
+    axes[2].set_ylabel(r"mean $|B_n/B_n^{\rm exact}-1|$ between the shocks")
+    shown = [m for m, _ in sets if any(len(T.get(m, {}).get(k, {})) >= 2 for k in ("fast_wave", "slow_wave", "toth"))]
+    hs = [Line2D([], [], color=pc.color(m), marker=mk, ms=4, markeredgewidth=.8, ls="--" if m == "athenak_matched" else "-",
+                 markerfacecolor="white" if m.startswith(("glm", "ct")) and m != "glm" else pc.color(m),
+                 label=pc.plain(pc.STYLE[m][2]) + (" (second order)" if m == "athenak_matched" else "")) for m, mk in sets if m in shown]
+    hs += [Line2D([], [], color=MUTED, lw=.6, ls=ls, label=lab) for lab, ls in ((r"$\propto N^{-1}$", (0, (1, 2))), (r"$\propto N^{-2}$", (0, (4, 2))),
+                                                                          ("no wave at all", (0, (6, 2, 1, 2))))]
+    fig.legend(handles=hs, loc="lower center", ncol=6, fontsize=6.3, handlelength=2.2, columnspacing=.9, bbox_to_anchor=(.5, -.01))
+    fig.tight_layout(rect=(0, .22, 1, 1))
+    return fig
+
+
+def enzo_2d(sw):
+    """Paired error at fixed N and work at fixed error. Input from enzo_comparison.py."""
+    import csv
+    from enzo_comparison import LABELS
+
+    def read(stem):
+        with (sweep_data.ROOT/"manuscript"/"tables"/f"enzo_{stem}.csv").open() as fh:
+            return list(csv.DictReader(fh))
+
+    rows = read("2d")
+    targets = {(x["test"], x["branch"]): x for x in read("targets")}
+    fig, axes = plt.subplots(1, 3, figsize=(FULL, 4.25), gridspec_kw={"width_ratios": [1, 1, .92]})
+    fig.subplots_adjust(left=.20, bottom=.13, right=.99, top=.92, wspace=.11)
+    tests = list(LABELS)[:-1]  # both uniform-state errors vanish
+    names = [LABELS[t] for t in tests]
+    names[:2] = [r"Field loop, $v_z=0$", r"Field loop, $v_z\ne0$"]
+    titles = [r"(a) Dedner, $0.3\to0.6$", r"(b) CT, $\theta=1.5\to1.0$", "(c) Work at target"]
+    colors = ["#14629A", "#AB4621"]
+    markers = ["s", "o"]
+    for i, ax in enumerate(axes):
+        ax.set_title(titles[i], pad=6, color=colors[i] if i < 2 else INK)
+        ax.set_xscale("log")
+        ax.set_xlim((.37, 5.4) if i < 2 else (.76, 13))
+        ax.set_ylim(len(tests)-.5, -.5)
+        ax.set_yticks(range(len(tests)), names if not i else [])
+        ax.tick_params(axis="y", length=0)
+        ticks_ = [.5, 1, 2, 4] if i < 2 else [1, 2, 4, 8, 12]
+        ax.set_xticks(ticks_, [str(v) for v in ticks_])
+        ax.xaxis.set_minor_locator(matplotlib.ticker.NullLocator())
+        if i < 2:
+            ax.axvspan(.9, 1.1, color="#e5eaef", lw=0)
+        ax.axvline(1, lw=.6, color=MUTED)
+        for y in (1.5, 6.5, 9.5, 12.5, 16.5):
+            ax.axhline(y, lw=.45, color=RULE)
+        ax.set_xlabel(("error" if i < 2 else "cell updates") + " (new / original)", labelpad=2)
+        for j, test in enumerate(tests):
+            if i < 2:
+                branch = ("Dedner", "CT")[i]
+                g = [x for x in rows if x["test"] == test and x["branch"] == branch]
+                end = g[-1]
+                assert int(end["N"]) == 512
+                if j < 2:
+                    if not j:
+                        ax.axhspan(-.5, 1.48, color="white", lw=0, zorder=2)
+                    before, after = float(end["old_error"]), float(end["new_error"])
+                    ax.text(.5, j, rf"${before:.3g}\ \to\ {after:.3g}$", transform=ax.get_yaxis_transform(),
+                            color=colors[i], ha="center", va="center", fontsize=8)
+                    continue
+                for x in g[:-1]:
+                    y = j + {32:-.31, 64:-.16, 128:-.01, 256:.14}[int(x["N"])]
+                    ax.plot(float(x["error_ratio"]), y, ".", color=MUTED, ms=3.5)
+                ax.plot(float(end["error_ratio"]), j+.25, markers[i], ms=4.2, mfc=colors[i], mec="white", mew=.45)
+            elif (test, "CT") in targets:
+                for k, branch in enumerate(("Dedner", "CT")):
+                    g = targets[test, branch]
+                    if g["updates_ratio"]:
+                        ax.plot(float(g["updates_ratio"]), j, markers[k], ms=4.4, mfc=colors[k], mec="white", mew=.45)
+                    elif k == 1:
+                        if not g["old_N"] and g["new_N"]:
+                            msg = "Both now reach target"
+                        elif g["new_bound"] == "True":
+                            msg = "CT at coarsest grid"
+                        else:
+                            msg = "CT misses"
+                        ax.text(.59, j, msg, transform=ax.get_yaxis_transform(), ha="center", va="center",
+                                fontsize=7, color=MUTED if test == "field_loop_novz" else colors[k])
+    return fig
+
+
+FIGURES.update(enzo_2d=enzo_2d, driven=driven, precision_floor=precision_floor, precision_floor_more=precision_floor_more, mhdale=mhdale, accuracy_all=accuracy_all, rate_accuracy=rate_accuracy, convergence_all=convergence_all,
+                accuracy_time=accuracy_time, work_precision_own=work_precision_own, added_tests=added_tests)
 
 def main(argv):
     preview = None
@@ -1010,6 +1349,7 @@ def main(argv):
     for name in todo:
         fig = FIGURES[name](sw)
         if isinstance(fig, tuple):fig = fig[0]
+        fit_text(fig, COLUMN if name in ("driven", "mhdale") else FULL)     # as printed: column or page width
         fig.savefig(OUT/f"{name}.pdf")
         if preview:fig.savefig(preview/f"{name}.png", dpi=220, facecolor="white")
         plt.close(fig);print(f"wrote paper_figures/{name}.pdf")

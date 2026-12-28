@@ -32,7 +32,7 @@ STYLE = {   # method: (family, label, short label, line style, marker)
     "glm_fct16": ("glm", "GLM f16/HLL with cell-centred CT, fixed", "GLM f16 + CT fixed", (0, (8, 2.5)), "P"),
     "glm_fix_hlld": ("glm", "GLM HLLD, fixed", "GLM HLLD fixed", "--", "s"),
     "glm_fix_ppm": ("glm", "GLM PPM, fixed", "GLM PPM fixed", "-.", "D"),
-    "ct_fix": ("ct", "CT prototype, fixed", "CT fixed", "-", "o"),
+    "ct_fix": ("ct", "CT prototype", "CT prototype", "-", "o"),
     # the three matched set-ups share one dash pattern at different offsets, so coincident curves show all their colours
     "athenak_matched": ("athenak", "AthenaK PLM/HLLE/RK2", "AthenaK PLM/HLLE", (0, (4.5, 4.5)), "s"),
     "athenak_best": ("athenak", "AthenaK PPM/HLLD/RK3", "AthenaK PPM/HLLD", "-", "o"),
@@ -69,7 +69,7 @@ STYLE = {   # method: (family, label, short label, line style, marker)
     "pluto_glm_best": ("pluto", "gPLUTO parabolic/HLLD/RK3, GLM", "gPLUTO GLM PPM/HLLD", "-.", "D"),
     "enzo_dedner": ("enzo", "Enzo Dedner (Wang & Abel), PLM/HLL/RK2", "Enzo Dedner", (0, (4.5, 4.5)), "s"),
     "enzo_ct": ("enzo", "Enzo CT (Collins et al.), PLM/HLLD", "Enzo CT", "-", "o"),
-    "phantom_sph": ("phantom", "Phantom SPMHD, divergence cleaning", "Phantom SPH", "-", "^"),
+    "phantom_sph": ("phantom", "Phantom SPMHD, divergence cleaning", "Phantom SPMHD", "-", "^"),
     # AMReX-Astro (2026-11-18): Castro's CTU MHD (HLLD, CT; 3D only, planar tests on a slab) and Nyx's hydrodynamics (4 tests)
     "castro_plm": ("castro", "Castro PLM/HLLD/CTU, CT", "Castro PLM", (0, (4.5, 4.5)), "s"),
     "castro_ppm": ("castro", "Castro PPM/HLLD/CTU, CT", "Castro PPM", "-", "o"),
@@ -86,7 +86,25 @@ STYLE = {   # method: (family, label, short label, line style, marker)
     "athenak_reference": ("reference", "AthenaK reference", "Reference", "-", ""),
     "athenapp_reference": ("reference", "Athena++ check", "Check", (0, (4, 2)), ""),
 }
-GPU = ("ct", "glm", "glm_hll16", "glm_hlld", "glm_ppm", "glm_constch")
+# AthenaK and AthenaPK in single precision, and the second referee round's set-ups (sweep_data.GPU_F32, REFEREE2_BASE): tables
+# and the benchmark only, in the style of the set-up they vary
+for _b in ("athenak_matched", "athenak_best", "athenapk_matched", "athenapk_best"):
+    _f, _l, _s, _ls, _mk = STYLE[_b];STYLE[_b.replace("_", "f32_", 1)] = (_f, _l + ", single precision", _s + " fp32", _ls, _mk)
+STYLE["athenapp_ship"] = ("athenapp", "Athena++ PLM/HLLD/VL2, as shipped (Courant 0.4)", "Athena++ as shipped", (0, (1, 1.5)), "x")
+for _m, (_b, _what) in sweep_data.REFEREE2_BASE.items():
+    if _m in STYLE:continue
+    _f, _l, _s, _ls, _mk = STYLE[_b];STYLE[_m] = (_f, f"{_l}, {_what}", f"{_s}, {_what}", _ls, _mk)
+# Setups in Table 2 (manuscript_numbers.SCORE).
+PAPER_SETUPS = ("glm", "glm_fix_hll16", "glm_fix_hlld", "ct_fix",
+                "athenak_matched", "athenak_best", "athenakf32_matched", "athenakf32_best",
+                "athenapk_matched", "athenapk_best", "athenapk_best_fofc", "athenapkf32_matched", "athenapkf32_best",
+                "cholla_plmc", "cholla_ppmc", "pluto_ct_matched", "pluto_ct_best", "pluto_glm_best",
+                "ramses2_matched", "ramses2_best", "ramses2_uct", "ramses2f32_matched", "ramses2f32_best", "ramses2f32_uct",
+                "nyx_plm", "nyx_ppm", "castro_plm", "castro_ppm",
+                "athenapp_matched", "athenapp_best", "ramses_matched", "ramses_best", "enzo_dedner", "enzo_ct",
+                "arepo_moving", "arepo_static", "gizmo_mfm", "phantom_sph", "mhdale_ale")
+# The comparison pages use the same CT build as Table 2.
+GPU = ("ct_fix", "glm", "glm_hll16", "glm_hlld", "glm_ppm", "glm_constch")
 OTHER = ("athenak_matched", "athenak_best", "ramses_matched", "ramses_best", "athenapp_matched", "athenapp_best")
 GROUPS = (("gpu", "GLM kernels and CT prototype (T. Abel), H100", GPU), ("other", "AthenaK, RAMSES and Athena++", OTHER))
 ALL = GPU + OTHER

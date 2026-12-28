@@ -21,7 +21,8 @@ a.set_title('Measurement at fixed points and on the grid',loc='left',fontsize=11
 b.set_title('Cumulative change during remapping',loc='left',fontsize=11,color=ink,pad=12)
 a.set_ylabel('Flux  (B₀ dᵢ)')
 b.set_ylabel('Change relative to initial flux (%)')
-for case,label,col in [('control','10 steps',ink),('interval20','20 steps','#c95827'),('distortion','Distortion','#008174')]:
+for case,label,col in [('control','10 steps',ink),('interval20','20 steps','#c95827'),('distortion','Distortion','#008174'),
+                       ('A4','Degree 4, 10 steps','#874dac'),('A6','Degree 6, 10 steps','#a56b09')]:
     rows=[r for r in history if r['case']==case]
     if not rows:continue
     def arr(k):return np.array([float(r[k]) for r in rows])
@@ -29,8 +30,8 @@ for case,label,col in [('control','10 steps',ink),('interval20','20 steps','#c95
     if case=='control':
         for k,name,c in [('flux','Two-row estimate','#c95827'),('face_flux','Face extrapolation','#008174'),('native','Potential difference',ink)]:
             a.plot(t,arr(k),label=name,color=c,lw=2)
-    b.plot(t,100*arr('transfer')/arr('native')[0],label=label,color=col,lw=1.8)
+    b.plot(t,100*arr('transfer')/arr('native')[0],label=label,color=col,lw=1.8,ls='--' if case.startswith('A') else '-')
 a.legend(frameon=False,fontsize=9,loc='upper left')
-b.legend(frameon=False,fontsize=9,loc='lower left')
-fig.text(.045,.036,'Left uses ten-step remapping. Right sums jumps in the potential difference at the nominal X and O points on both sheets.',fontsize=9,color=ink)
+b.legend(frameon=True,edgecolor='none',fontsize=8,loc='lower left')
+fig.text(.045,.036,'Left uses degree 3 and ten steps. Right shows the summed change at fixed X and O points. Solid lines use degree 3.',fontsize=9,color=ink)
 fig.savefig(docs/'mhdale-gem-transfer.png',dpi=135)

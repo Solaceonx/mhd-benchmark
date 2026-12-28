@@ -42,6 +42,11 @@ TESTS = (("entropy", "density"), ("alfven", "magnetic"), ("alfven_oblique", "mag
          ("brio_wu", "density"), ("brio_wu_rotated", "density"), ("orszag_tang", "density"), ("rotor", "density"),
          ("blast_2d_b0", "density"), ("blast_2d_b50", "density"), ("kh_uniform", "density"), ("current_sheet", "density"),
          ("gem", "magnetic"), ("field_loop_3d", "magnetic"))
+# The three tests added on 2026-12-14 (added_tests.py; Toth's tube by its density against AthenaK at 4096^2), in the time
+# to accuracy since 2026-12-17 (lyxia: "can we add them to time to accuracy / robustness counts?"). TESTS stays the
+# original list for the figures that pair set-ups of the first sweep (order_tradeoff, factorial).
+ADDED_TESTS = (("fast_wave", "density"), ("slow_wave", "density"), ("toth", "density"))
+RANKED_TESTS = TESTS + ADDED_TESTS
 # What changes between the two set-ups of a pair. ORDER: only the reconstruction (Abel et al.'s f16/HLL kernel, PLM ->
 # PPM, both fixed); ALL: reconstruction, Riemann solver and time integrator at once (the sweep's matched -> best set-ups);
 # SOLVER: only the Riemann solver, at the same order (a control: how much of ALL a better solver alone gives).
@@ -81,12 +86,37 @@ def runs_of(test):
     return {(r["method"], r["N"], r.get("seed", 42)): r for r in json.loads(path.read_text())["runs"]} if path.is_file() else {}
 
 
+AREPO3D = sd.ROOT/"newcodes_results"/"mhd-results-arepo3d"
+
+
+def arepo3d_rates(method):
+    """{N: [(rate per core, test)]} of AREPO's own 3D runs (sherlock_arepo arepo3d.sbatch, fetched 2026-12-15; outside the
+    sweep's plan): complete runs that were not restarted (a restarted run counts its steps from the restart). In the rate
+    since 2026-12-17 (lyxia: "yes" to costing AREPO at its 3D rate, as every other setup)."""
+    found = {}
+    variant = method.split("_", 1)[1]
+    for f in sorted(AREPO3D.glob(f"*-arepo-{variant}-run-N*-s42/data/{method}_r1/run.toml")):
+        data = f.parent.parent
+        if any(data.glob("environment_resumed_*.toml")):continue
+        r = tomllib.loads(f.read_text())
+        if r.get("status") != "complete" or r.get("timing_valid") is False or not r.get("million_cell_steps_per_second"):continue
+        env = tomllib.loads((data/"environment.toml").read_text()) if (data/"environment.toml").is_file() else {}
+        k = re.search(r"-n\s*(\d+)", env.get("launcher", ""))
+        if not k:continue
+        found.setdefault(int(r["N"]), []).append((1e6*float(r["million_cell_steps_per_second"])/int(k[1]), r["test"]))
+    return found
+
+
 @functools.lru_cache(maxsize=None)
 def full_rate(sw, method):
     """(cell-updates per second of one H100, or of one core on CPUs, at full speed; where it was measured): the set-up's
     largest finished 3D run with a valid clock, the median over the 3D tests at that grid. A planar run leaves a GPU mostly
     idle (512^2 is a quarter of a million cells), and Abel et al.'s kernels ran the planar tests on N^3 cells, so a planar
-    rate would favour them. None when the set-up ran no 3D test (AREPO, GIZMO, MHD-ALE: planar tests only)."""
+    rate would favour them. None when the set-up ran no 3D test (GIZMO, MHD-ALE: planar tests only); AREPO's from its own
+    3D runs (arepo3d_rates). A set-up that
+    differs from another only in its Courant number (sweep_data.REFEREE2_BASE) has that set-up's rate per cell update."""
+    base, what = sd.REFEREE2_BASE.get(method, (None, ""))
+    if base and (what.startswith("Courant") or method == "castro_plm_ship"):return full_rate(sw, base)
     found = {}
     for test, c in sw.configs.items():
         if sd.plan.planar(c):continue
@@ -97,6 +127,7 @@ def full_rate(sw, method):
             if not mcs:continue
             devices = ranks(r.get("resource")) or int(meta.get("ranks") or 1)        # cores on CPUs; H100s (one or two)
             found.setdefault(n, []).append((1e6*float(mcs)/devices, test))
+    if not found and method.startswith("arepo_"):found = arepo3d_rates(method)
     if not found:return None
     n = max(found);rates = sorted(found[n])
     return rates[len(rates)//2][0], f"{rates[len(rates)//2][1]} {n}³"
@@ -104,6 +135,7 @@ def full_rate(sw, method):
 
 def curves(sw, test, kind):
     """{method: [(N, error, steps, cost seconds, unit), ...]} of the complete, finite runs of a test, seed 42."""
+    if test in dict(ADDED_TESTS):return finish_curves(sw, test, added_points(test))
     path = ANALYSIS/test/"data.json"
     if not path.is_file():return {}
     d = json.loads(path.read_text())
@@ -115,16 +147,48 @@ def curves(sw, test, kind):
         err = g["errors"][-1]["values"].get(f"{kind}_relative_L1");meta = meta_of(sw, test, g["method"], g["N"])
         steps, mcs = meta.get("steps"), meta.get("million_cell_steps_per_second")
         if not err or not steps or not mcs:continue
-        cpu = ranks(r.get("resource"))
+        cpu = ranks(r.get("resource")) or (1 if (r.get("resource") or "").startswith("CPU") else None)   # a CPU run whose ranks are unknown
         rate = 1e6*float(mcs)/(cpu or 1)                                 # cell-updates per second, per core on CPUs
         pts.setdefault(g["method"], []).append(dict(N=g["N"], error=err, steps=int(steps), rate=rate, cpu=cpu is not None,
                                                     timed=meta.get("timing_valid", True) is not False))
+    return finish_curves(sw, test, pts)
+
+
+CPU_PREFIXES = ("athenapp", "ramses_", "enzo", "arepo", "gizmo", "phantom", "mhdale")
+
+
+def added_points(test):
+    """As curves' points, for the added tests from their own records (newcodes_results/mhd-results-moretests): the
+    waves' density error against the exact wave (as each run records it), Toth's density error against AthenaK at
+    4096^2 averaged to the grid (added_tests.toth_density); a CPU run's rate per core from its launcher's rank count."""
+    import added_tests as A
+    pts = {}
+    for code, variant, label in A.setups():
+        for n in A.GRIDS:
+            d, r = A.record(code, variant, test, n)
+            if r is None or r.get("status") != "complete":continue
+            err = A.wave_error(code, variant, test, n) if test != "toth" else A.toth_density(code, variant, n)[0]
+            steps, mcs = r.get("steps"), r.get("million_cell_steps_per_second")
+            if not err or not np.isfinite(err) or not steps or not mcs:continue
+            cpu = None
+            if label.startswith(CPU_PREFIXES):
+                env = d.parent/"environment.toml";launch = tomllib.loads(env.read_text()).get("launcher", "") if env.is_file() else ""
+                k = re.search(r"-n\s*(\d+)", launch);cpu = int(k[1]) if k else 1
+            pts.setdefault(label, []).append(dict(N=n, error=float(err), steps=int(steps), rate=1e6*float(mcs)/(cpu or 1), cpu=cpu is not None,
+                                                  timed=r.get("timing_valid", True) is not False))
+    return pts
+
+
+def finish_curves(sw, test, pts):
+    """Each set-up's points with their cost (curves)."""
     out = {}
     for m, p in pts.items():
         p.sort(key=lambda x: x["N"])
         timed = [x for x in p if x["timed"]]                              # a resumed run's clock covers only its last part
-        if not timed:continue
         full = full_rate(sw, m)                                           # production rate: the largest 3D run finished
+        # (the cost needs only the steps when the rate comes from a 3D run: a resumed run's clock is then not needed;
+        # before 2026-12-06 such curves were dropped, which left out AthenaK fp32 on KH)
+        if not full and not timed:continue
         rate, where = full or (timed[-1]["rate"], f"{test} {timed[-1]['N']}² (no 3D runs)")
         d_ = 3 if test.endswith("_3d") else 2
         for x in p:x["cost"] = x["steps"]*x["N"]**d_/rate/(CORES if x["cpu"] else 1)
@@ -187,7 +251,7 @@ def across(row, i):
 
 def table(sw=None):
     sw = sw or sd.Sweep();rows = {}
-    for test, kind in TESTS:
+    for test, kind in RANKED_TESTS:
         c = curves(sw, test, kind)
         if not c:continue
         base = c.get(BASE[0]) or c.get("athenapp_matched")

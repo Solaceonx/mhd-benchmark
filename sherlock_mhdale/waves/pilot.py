@@ -30,7 +30,8 @@ def prepare(src,base):
         (out/'make_mesh.py').write_bytes((src/'make_mesh.py').read_bytes())
 
 def verify(base,test,n,label,prior):
-    assert label in cases and test in period and n in (64,128)
+    assert label in cases and test in period and n in (64,128,256)
+    if n==256:assert test=='fast_wave' and label.startswith('adaptive')
     data=base/label/'data'
     env=v.load(data/'environment.toml')
     prev=v.load(prior/'environment.toml')
@@ -49,13 +50,13 @@ def verify(base,test,n,label,prior):
     assert f'viscosity {visc}, initial state limited L2' in (d/'mhdale.log').read_text()
     stats,frames=evaluate(data,test,n,label,variant)
     old=prior/'mhdale_ale_l2_r1'
-    for i in range(11):
+    for i in range(0,11,2 if n==256 else 1):
         ref=f'ref_{i:03d}.bin'
         assert (d/ref).read_bytes()==(old/ref).read_bytes()
         if label=='fixed2_on' and n==128:
             file=f'state_{i:03d}.bin'
             assert (d/file).read_bytes()==(old/file).read_bytes()
-    first=base/('adaptive4_on' if high else 'fixed2_on')/'data'/d.name/'state_000.bin'
+    first=base/('adaptive4_on' if high else ('adaptive2_on' if n==256 else 'fixed2_on'))/'data'/d.name/'state_000.bin'
     assert first.read_bytes()==(d/'state_000.bin').read_bytes()
     assert stats['valid']
     return stats,frames

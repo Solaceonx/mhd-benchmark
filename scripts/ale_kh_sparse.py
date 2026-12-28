@@ -4,6 +4,7 @@ import json
 import numpy as np
 from ale_kh_peers import kh,v,ref,paths,errors
 from ale_admissibility import inspect
+from ale_validation_progress import path,score
 
 sample=(0,6,12,18,24,30)
 def candidates(n):
@@ -16,6 +17,10 @@ def candidates(n):
     old=kh.RESULTS/'mhd-results-mhdale-l2full'/v.folder('kh_uniform',256)/'mhdale_ale_l2_r1'
     assert not inspect(old)['first_phase']
     yield 'mhdale','archive-original',old
+    control=path('kh_uniform',256,'control')/old.name
+    if (control/'run.toml').exists() and v.load(control/'run.toml').get('postprocessed'):
+        assert score('kh_uniform',256,'control')['status']=='ok'
+        yield 'mhdale','control-original',control
     here=kh.RESULTS/'mhd-ale-kh-fine'
     if (here/'fine.json').is_file():
         row=json.loads((here/'fine.json').read_text())
@@ -26,7 +31,12 @@ def candidates(n):
         assert env['settings']['env']=='ABEL_IC=l2 ABEL_VISC=0'
         assert env['settings']['options']==v.load(old.parent/'environment.toml')['settings']['options']
         assert 'viscosity 0, initial state limited L2' in (d/'mhdale.log').read_text()
-        assert (d/'state_000.bin').read_bytes()==(old/'state_000.bin').read_bytes()
+        live=kh.RESULTS/'ale-snapshots'/control.relative_to(kh.RESULTS)
+        assert v.verify(live.parent,'control')==row['spec']
+        frame='output/abel_frame_000.bin'
+        assert (d/frame).read_bytes()==(live/frame).read_bytes()
+        if (control/'state_000.bin').exists():
+            assert (d/'state_000.bin').read_bytes()==(control/'state_000.bin').read_bytes()
         thermal=inspect(d)
         assert not thermal['first_phase'] and not thermal['sampled_bad']
         yield 'mhdale','control-off',d

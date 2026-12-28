@@ -8,6 +8,14 @@ import pilot
 from measure import evaluate,period,v
 from ale_admissibility import inspect
 
+def block(test,n):
+    name=f'{test}-{n}'
+    if n==256:return root/'newcodes_results/mhd-ale-wave-fine'/name
+    retry=root/'newcodes_results/mhd-ale-wave-retry'/name
+    if (retry/'wave.csv').exists():
+        return retry
+    return root/'newcodes_results/mhd-ale-waves'/name
+
 def write(name,rows):
     with (root/f'docs/mhdale-{name}.csv').open('w') as f:
         w=csv.DictWriter(f,fieldnames=list(dict.fromkeys(k for r in rows for k in r)))
@@ -25,7 +33,7 @@ if __name__=='__main__':
             stats.append(row)
             history.extend(frames)
             print(test,n,*(round(float(row[k]),6) for k in ('amplitude_loss_pct','phase_change_deg','fluctuation_L1','fundamental_fraction')))
-            base=root/'newcodes_results/mhd-ale-waves'/f'{test}-{n}'
+            base=block(test,n)
             if (base/'wave.csv').exists():
                 with (base/'wave.csv').open() as f:
                     cases=[r['case'] for r in csv.DictReader(f)]

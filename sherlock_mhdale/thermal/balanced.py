@@ -8,6 +8,7 @@ here=Path(__file__).resolve().parent
 base=here.parent/'mhd-ale-validation'
 sys.path.insert(0,str(base))
 import validation as v
+from thermal_spec import verify_spec
 test='blast_2d_b50'
 
 
@@ -37,7 +38,7 @@ def scan(root,n,mode):
     prior=v.load(ctrl/'environment.toml')
     assert env['actual_N']==n and env['actual_seed']==42 and env['launcher']=='srun -n 8'
     assert env['executable_sha256']==(root/'built.sha256').read_text().split()[0]
-    assert env['spec_sha256']==prior['spec_sha256']
+    verify_spec(ctrl,prior,data,env,'blast')
     opts=prior['settings']['options']
     assert env['settings']['options']==opts and ' '+opts+' ' in (d/'command.txt').read_text()
     checks,a=v.inspect(data,test,n)

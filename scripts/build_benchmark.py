@@ -1,4 +1,4 @@
-"""The benchmark page: which code is good at what, test by test, measured two ways.
+"""Build the task-by-task benchmark guide, profiles, and detailed matrices.
 
     python3 scripts/build_benchmark.py          -> progress/benchmark.html (after scripts/work_precision.py)
 
@@ -6,9 +6,11 @@
    code (AthenaK PLM/HLLE/RK2) at 256^2, on one H100 or 128 CPU cores (work_precision.py: cost model and interpolation).
 2. Order against resolution: the error's slope between the two finest grids a set-up finished.
 3. Speed: each set-up's cell updates per second (the rate of the cost model in 1), beside its time to the accuracy.
-All come from progress/media/analysis/work_precision.json; nothing here is measured anew.
+The guide uses work_precision.json for costs, per-test data.json for fixed-grid endpoint errors, and
+decay_k11.json for the Mach 9 checks. All of them are saved diagnostics.
 """
 import html
+import hashlib
 import json
 import math
 import statistics
@@ -18,29 +20,77 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paper_common as pc  # noqa: E402
+from work_precision import at_error  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT/"progress"
 DATA = SITE/"media"/"analysis"/"work_precision.json"
+DECAY = DATA.with_name("decay_k11.json")
 PAGE = dict(id="benchmark", page="benchmark.html", kind="benchmark", number="00", title="Benchmark", nav="Benchmark", status="",
-            document="", description="Which code is good at what: the time to reach a given accuracy and the order of accuracy, test by test.", chips=[])
+            document="", description="Compare MHD codes by problem, hardware, target error and grid size.", chips=[])
 e = html.escape
 # The jobs a reader picks a code for, and the tests that measure each (work_precision.TESTS)
-JOBS = (("Smooth waves", ("entropy", "alfven", "alfven_oblique")),
+# (fast_wave, slow_wave, toth: the three added tests, in since 2026-12-17, lyxia)
+JOBS = (("Smooth waves", ("entropy", "alfven", "alfven_oblique", "fast_wave", "slow_wave")),
         ("Field transport", ("field_loop_novz", "field_loop_3d")),
-        ("Shocks", ("brio_wu", "brio_wu_rotated", "blast_2d_b0", "blast_2d_b50")),
+        ("Shocks", ("brio_wu", "brio_wu_rotated", "toth", "blast_2d_b0", "blast_2d_b50")),
         ("Vortices and instabilities", ("orszag_tang", "rotor", "kh_uniform")),
         ("Reconnection", ("current_sheet", "gem")))
 # Codes in the order of the rows: (family in paper_common.STYLE, name, where it runs, precision)
-CODES = (("glm", "Abel et al., GLM kernels", "GPU", "Float32 state; the f16 kernels compute in Float16"), ("ct", "Abel et al., CT prototype", "GPU", "Float32"),
+CODES = (("glm", "Abel et al., GLM kernels", "GPU", "Float32 state; the f16 kernels compute in Float16"), ("ct", "Abel et al., CT prototype (fixed)", "GPU", "Float32"),
          ("athenak", "AthenaK", "GPU", "fp64"), ("athenapk", "AthenaPK", "GPU", "fp64"), ("cholla", "Cholla", "GPU", "fp64"),
          ("pluto", "gPLUTO", "GPU", "fp64"), ("ramses2", "RAMSES II", "GPU", "fp64 and fp32"), ("castro", "Castro", "GPU", "fp64"), ("nyx", "Nyx (hydrodynamics)", "GPU", "fp64"), ("athenapp", "Athena++", "CPU", "fp64"), ("ramses", "RAMSES", "CPU", "fp64"),
          ("enzo", "Enzo", "CPU", "fp64"), ("arepo", "AREPO", "CPU", "fp64"), ("gizmo", "GIZMO", "CPU", "fp64"),
          ("mhdale", "MHD-ALE + our fixes", "CPU", "fp64"),
          ("phantom", "Phantom", "CPU", "fp64"))
+TEST_LABELS = {
+    "fast_wave": "Fast magnetosonic wave", "slow_wave": "Slow magnetosonic wave", "toth": "Tóth shock tube",
+    "entropy": "Entropy wave", "alfven": "Aligned Alfvén wave", "alfven_oblique": "Oblique Alfvén wave",
+    "field_loop_novz": "2D field-loop advection", "field_loop_3d": "3D field-loop advection",
+    "brio_wu": "Brio–Wu shock tube", "brio_wu_rotated": "Rotated Brio–Wu shock tube",
+    "blast_2d_b0": "Unmagnetized blast", "blast_2d_b50": "Magnetized blast (B = 50)",
+    "orszag_tang": "Orszag–Tang vortex", "rotor": "Magnetic rotor", "kh_uniform": "Kelvin–Helmholtz shear",
+    "current_sheet": "Planar current sheet", "gem": "GEM reconnection",
+}
+TARGETS = ("0.25", "1", "4")
+CODE_GUIDE = {
+    "glm": ("Use Float32 LLF when raw GPU throughput matters, or Float32 HLLD when you need sharper shocks and vortices.",
+            "The half-precision flux paths can lose accuracy or overflow. Cleaning spread field into the initially field-free layer in our test.", "kh_localized"),
+    "ct": ("Use the fixed prototype to compare CT and GLM inside the same Julia code.",
+           "The original prototype was first order on waves. The fixed variant still needed more time on field transport and stopped in Mach 9 decay.", "alfven"),
+    "athenak": ("Use PPM/HLLD for accurate GPU CT on shocks and vortices. With flux correction it retained the most small-scale magnetic activity in Mach 9 decay.",
+                "The uncorrected Mach 9 setup stalled. AthenaPK reached the smooth-wave targets sooner.", "decay_supersonic"),
+    "athenapk": ("Use PPM/HLLD for smooth waves. With flux correction it retained the most small-scale kinetic activity in Mach 9 decay.",
+                 "The uncorrected Mach 9 setup produced invalid output. This is a GLM setup, so check magnetic divergence for your problem.", "alfven"),
+    "cholla": ("Use PPMC for shock-dominated jobs like the unmagnetized blast or rotated Brio–Wu. It led both at the standard target.",
+               "For the strong-field blasts, use PLMC. PPMC stopped at the code’s magnetic-divergence check.", "blast_2d_b50"),
+    "pluto": ("Use parabolic GLM/HLLD for GPU field transport, or the CT build if your comparison requires face-centered fields.",
+               "The high-order GLM and CT setups both stopped in Mach 9 decay. The linear setups finished.", "field_loop_3d"),
+    "ramses2": ("Use fp32 HLLD for field transport and fp32 UCT-HLLD for shocks, vortices and reconnection at the tested target.",
+                "AthenaPK was quicker on smooth waves. Use HLLD for Mach 9 here. The HLL variants hit the step limit.", "gem"),
+    "castro": ("Use it when you need the AMReX CT workflow and can check the target problem first. Its PLM setup did best among its own tested setups on Kelvin–Helmholtz.",
+               "Both setups stopped on the magnetized blasts, and the smooth Alfvén errors converged at first order.", "kh_uniform"),
+    "nyx": ("Use it as a GPU hydrodynamic control. Both setups finished the four hydrodynamic tests they ran.",
+            "These runs evolve no magnetic field. The results establish hydro performance only.", "blast_2d_b0"),
+    "athenapp": ("Use PPM/HLLE for smooth waves or field transport on CPUs, PPM/HLLD for shocks and vortices, and PLM/HLLD for GEM.",
+                 "For Mach 9, PLM/HLLE finished the sweep. In the controlled 64³ retry, PLM/HLLD finished and PPM/HLLD again produced nonfinite output.", "decay_supersonic"),
+    "ramses": ("Use CPU HLLD for a RAMSES workflow or as an independent check on GPU field transport and vortices.",
+               "It cost more to hit the targets than the leading CPU setups. HLL stalled on the small Mach 9 grids.", "orszag_tang"),
+    "enzo": ("Use Dedner for an unmagnetized blast comparison, or CT when magnetic flux preservation matters. Dedner was competitive on the B = 0 blast.",
+             "The tested CT setup had first-order Alfvén error. Some strong-field blasts stopped with nonfinite pressure.", "blast_2d_b0"),
+    "arepo": ("Use moving mesh when field advection through the grid is the concern. It nearly matched the best modeled time on the 2D field loop.",
+              "Some static-mesh runs exhausted the timestep hierarchy. The benchmark gives no general moving-mesh MHD speed advantage.", "field_loop_novz"),
+    "gizmo": ("Use MFM when the meshless discretization is part of the experiment. The rerun finished almost all of its planar configurations.",
+              "It needed much more time on this suite. The benchmark driver stopped the 512² B = 100 blast at its step cap.", "blast_2d_b100"),
+    "mhdale": ("Consider it for magnetic advection and smooth shear. In the separate 256² uniform KH comparison, disabling artificial viscosity reduced mean magnetic error from 32.25% to 2.71% against AthenaK.",
+               "The main ranking retains the fixed suite settings. We exclude runs with nonpositive internal energy from accuracy and cost. Disabling viscosity on smooth shear does not establish shock robustness.", "field_loop_novz"),
+    "phantom": ("Use it when an SPH comparison is needed. It completed the rotor on finer grids and supplied a particle-method check on GEM.",
+                "Its own checks stopped field loops and the coarsest rotor. The tested setups required much more time to reach the targets.", "gem"),
+}
 
 
 def test_page(t):
+    if t in ("fast_wave","slow_wave","toth"):return "main-figures.html"
     return f'test-{t.replace("_", "-")}.html'
 
 
@@ -101,11 +151,20 @@ def mcell(rate):
     r = rate/1e6;return f"{r:,.0f}" if r >= 10 else f"{r:.2g}"
 
 
-def setups(rows):
-    """The page's tests (in the order of JOBS), its set-ups (in the order of CODES) and the least time to the accuracy on each test."""
+def ranked(m):
+    """In the ranking: every set-up but the second referee round's variants of one (sweep_data.REFEREE2: other Courant
+    numbers, Enzo's CT pilot, ...), which the paper compares with their base set-up; AthenaPK PPM with flux correction is in."""
+    if m == "ct":return False            # the CT prototype as received was first order: its fix (ct_fix) only
+    return m not in pc.sweep_data.REFEREE2 or m in pc.sweep_data.RANKED_EXTRA
+
+
+def setups(rows, only=None):
+    """The page's tests (in the order of JOBS), its set-ups (in the order of CODES) and the least time to the accuracy on each
+    test. only: rank these set-ups alone, the least time taken over them (the paper: paper_common.PAPER_SETUPS)."""
+    keep = (lambda m: m in only) if only is not None else ranked
     tests = [t for _, ts in JOBS for t in ts if t in rows]
-    methods = [m for fam, *_ in CODES for m in pc.STYLE if pc.STYLE[m][0] == fam and any(m in rows[t]["methods"] for t in tests)]
-    fastest = {t: min((x["cost"] for x in rows[t]["methods"].values() if x.get("cost")), default=None) for t in tests}
+    methods = [m for fam, *_ in CODES for m in pc.STYLE if pc.STYLE[m][0] == fam and keep(m) and any(m in rows[t]["methods"] for t in tests)]
+    fastest = {t: min((x["cost"] for m, x in rows[t]["methods"].items() if x.get("cost") and keep(m)), default=None) for t in tests}
     return tests, methods, fastest
 
 
@@ -120,6 +179,182 @@ def best(rows, methods, fastest):
             if len(rs) == len(ts):score[m] = math.exp(sum(map(math.log, rs))/len(rs))
         out.append((job, ts, sorted(score.items(), key=lambda kv: kv[1])[:3], len(score)))
     return out
+
+
+def practical_results(rows, methods, fastest):
+    """Fastest eligible setup on each hardware class and fixed problem panel."""
+    hardware = {family: resource for family, _, resource, _ in CODES}
+    for label, panel in JOBS:
+        # The planar current-sheet reference disagreement exceeds the median error.
+        tests = [t for t in panel if t != "current_sheet"]
+        if not all(fastest.get(t) for t in tests):
+            continue
+        ranked = {"GPU": [], "CPU": []}
+        for method in methods:
+            measurements = [rows[t]["methods"].get(method, {}) for t in tests]
+            if all(x.get("cost") for x in measurements):
+                score = statistics.geometric_mean(x["cost"]/fastest[t] for x, t in zip(measurements, tests))
+                ranked[hardware[pc.STYLE[method][0]]].append((score, method, any(x["at_most"] for x in measurements)))
+        yield label, tests, {resource: min(candidates, default=None) for resource, candidates in ranked.items()}
+
+
+def fixed_grid_errors(test, field):
+    """Endpoint errors from finite completed runs, including runs with no usable timing."""
+    if test in ("fast_wave","slow_wave","toth"):
+        import added_tests
+        key="toth_density" if test=="toth" else test
+        return {m: values[key] for m,values in added_tests.table().items() if values[key]}
+    data = json.loads((DATA.parent/test/"data.json").read_text())
+    complete = {(r["method"], r["N"]) for r in data["runs"] if r.get("seed", 42) == 42
+                and r["status"] == "complete" and r.get("finite_complete")}
+    endpoint = float(data["config"]["t_end"])
+    errors = {}
+    for run in data["diagnostics"]:
+        method, n = run["method"], run["N"]
+        if run.get("seed", 42) != 42 or (method, n) not in complete:
+            continue
+        for row in run.get("errors", []):
+            value = row["values"].get(f"{field}_relative_L1")
+            if value is not None and math.isfinite(value) and math.isclose(row["time"], endpoint, abs_tol=1e-8):
+                errors.setdefault(method, {})[n] = value
+    return errors
+
+
+def decision_data(rows, tests, methods):
+    families = {family: dict(label=label, hardware=hardware) for family, label, hardware, _ in CODES
+                if any(pc.STYLE[m][0] == family for m in methods)}
+    results = {}
+    for test in tests:
+        data = rows[test]
+        errors = fixed_grid_errors(test, data["kind"])
+        measured = {}
+        for method in methods:
+            row = data["methods"].get(method)
+            error = errors.get(method, {})
+            if row is None and not error:
+                continue
+            times = None
+            if row is not None:
+                points = [dict(N=n, error=err, cost=cost) for n, err, cost in row["points"]]
+                times = {target: at_error({"points": points}, data["eps"]*float(target)) for target in TARGETS}
+            measured[method] = dict(error=error, time=times)
+        results[test] = dict(label=TEST_LABELS[test], page=test_page(test), field=data["kind"],
+                             dimension=3 if test.endswith("_3d") else 2, target=data["eps"], setups=measured)
+    return dict(families=families, tests=results,
+                setups={m: dict(label=full_name(m), family=pc.STYLE[m][0]) for m in methods})
+
+
+def guide(rows, methods, fastest):
+    def winner(record):
+        if record is None:
+            return '<td class="decision-muted">No setup reached every target</td>'
+        score, method, bounded = record
+        bound = ' · includes a coarsest-grid estimate' if bounded else ""
+        return f'<td><strong>{e(full_name(method))}</strong><span>{times(score)} the per-test fastest{bound}</span></td>'
+
+    shortlist = []
+    for label, panel, winners in practical_results(rows, methods, fastest):
+        names = ", ".join(f'<a href="{test_page(t)}">{e(TEST_LABELS[t])}</a>' for t in panel)
+        shortlist.append(f'<tr><th scope="row">{e(label)}<span>{names}</span></th>'
+                         f'{winner(winners["GPU"])}{winner(winners["CPU"])}</tr>')
+    return f'''<section class="card decision" aria-labelledby="shortlist-title">
+<h2 id="shortlist-title">Fastest setups by problem family</h2>
+<p>Each setup reached the standard error target on every test in its row. Setups are ranked by the geometric mean of their time relative to the fastest setup on each test.</p>
+<div class="table-scroll"><table><thead><tr><th scope="col">Problem family</th><th scope="col">One H100</th>
+<th scope="col">128 CPU cores, estimated</th></tr></thead><tbody>{"".join(shortlist)}</tbody></table></div>
+<p class="small">The target is AthenaK PLM/HLLE/RK2’s error at 256 cells per side. CPU estimates assume perfect scaling. The current sheet is available in the comparison with its reference caveat.</p>
+</section>'''
+
+
+def explorer(rows, tests, methods):
+    data = decision_data(rows, tests, methods)
+    options = "".join(f'<optgroup label="{e(group)}">' + "".join(
+        f'<option value="test:{t}"{" selected" if t == "alfven" else ""}>{e(TEST_LABELS[t])}</option>'
+        for t in panel if t in data["tests"]) + '</optgroup>' for group, panel in JOBS if any(t in tests for t in panel))
+    options += '<optgroup label="Code profiles">' + "".join(
+        f'<option value="code:{f}">{e(row["label"])}</option>' for f, row in data["families"].items()) + '</optgroup>'
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
+    return f'''<section class="card decision" id="compare" aria-labelledby="compare-title">
+<h2 id="compare-title">Compare by problem or code</h2>
+<div class="decision-controls">
+<label>Problem or code<select id="decision-choice">{options}</select></label>
+<label>Metric<select id="decision-metric"><option value="time">Time to target error</option><option value="error">Fixed-grid error</option></select></label>
+<label id="decision-tolerance-control">Target error<select id="decision-tolerance"><option value="0.25">4× tighter</option><option value="1" selected>Standard</option><option value="4">4× looser</option></select></label>
+<label id="decision-grid-control" hidden>Cells per side<select id="decision-grid"><option>64</option><option>128</option><option selected>256</option><option>512</option></select></label>
+<label id="decision-hardware-control">Hardware<select id="decision-hardware"><option value="all">GPU and CPU</option><option value="GPU">GPU</option><option value="CPU">CPU</option></select></label>
+</div>
+<p id="decision-context" class="decision-context" aria-live="polite"></p>
+<div class="table-scroll" id="decision-table"></div>
+<noscript><p>The interactive comparison uses JavaScript. The summary and detailed matrices are available on this page.</p></noscript>
+<script type="application/json" id="decision-data">{payload}</script>
+</section>'''
+
+
+def code_guide():
+    entries = []
+    for family, label, hardware, _ in CODES:
+        use, tradeoff, test = CODE_GUIDE[family]
+        evidence = TEST_LABELS.get(test, {"kh_localized": "Field-free shear layer", "decay_supersonic": "Mach 9 decay",
+                                         "blast_2d_b100": "Magnetized blast (B = 100)"}.get(test, test))
+        entries.append(f'<tr><th scope="row"><a href="#compare" data-code-profile="{family}">{e(label)}</a>'
+                       f'<span>{hardware} · <a href="{test_page(test)}">{e(evidence)}</a></span></th>'
+                       f'<td>{e(use)}</td><td>{e(tradeoff)}</td></tr>')
+    return f'''<section class="card decision code-guide" id="code-guide" aria-labelledby="code-guide-title">
+<h2 id="code-guide-title">When to pick each code</h2>
+<p>These tradeoffs apply to the tested setups. Choose a code name to open its full benchmark profile.</p>
+<div class="table-scroll"><table><thead><tr><th scope="col">Code and evidence</th><th scope="col">When to pick it</th>
+<th scope="col">Tradeoff</th></tr></thead><tbody>{"".join(entries)}</tbody></table></div>
+<h3 id="retry-checks">Earlier retry snapshot</h3>
+<p>Checked November 30 at 3:15 p.m. Pacific. Athena++ was the only code with a verified retry outcome.</p>
+<ul>
+<li><strong>Athena++.</strong> At 64³ in Mach 9 decay, PLM/HLLD/RK3 saved all 11 finite frames through <var>t</var> = 0.20, with peak relative total-energy drift of 4.70 × 10⁻⁶. PPM/HLLD/RK3 first went nonfinite at <var>t</var> = 0.04. A continuous native run also went nonfinite. The control changed only reconstruction. Our driver had counted the invalid run as complete.</li>
+<li><strong>RAMSES and the rest of the CPU group.</strong> The 64³ RAMSES HLL retry was running. Its native log recorded <var>t</var> = 0.04 of 0.20. The HLLD control, AREPO, Phantom and the two 256³ Enzo settings follow in the same job.</li>
+<li><strong>Queued.</strong> The GPU checks cover both Abel et al. kernels, AthenaK, AthenaPK, Cholla, gPLUTO, RAMSES II and Castro. The GIZMO blast is queued with a higher driver step cap. A later 32-rank MHD-ALE current-sheet retry reached the 48-hour limit again.</li>
+</ul>
+</section>'''
+
+
+def decay_guide(data):
+    setups = data["setups"]
+    complete = {m: item for m, item in setups.items() if set(item["seeds_512"]) == {42, 43}}
+    if not complete:
+        return ""
+    gpu = {m: item for m, item in complete.items() if item.get("cost_h_512") and "H100" in (item.get("resource_512") or "")}
+    measures = (("Least GPU time for seed 42", "cost_h_512", min, gpu, " H100-hours"),
+                ("Highest effective kinetic Reynolds number", "re_rel", max, complete, "× reference"),
+                ("Highest effective magnetic Reynolds number", "rm_rel", max, complete, "× reference"))
+    leaders = []
+    for label, key, better, cohort, unit in measures:
+        method = better(cohort, default=None, key=lambda m: cohort[m][key])
+        if method is not None:
+            item = cohort[method]
+            drift = max(item["energy_drift"][f"512_s{s}"] for s in (42, 43))
+            leaders.append(f'<tr><th scope="row">{label}</th><td>{e(full_name(method))}</td>'
+                           f'<td>{item[key]:.3g}{e(unit)}</td><td>{drift:.2e}</td></tr>')
+    cases = []
+    for method, item in setups.items():
+        outcomes = []
+        for seed in (42, 43):
+            key = f"512_s{seed}"
+            state = item["status"][key]
+            if item["energy_drift"].get(key, 0) > data["energy_tolerance"]:
+                state = "energy check failed"
+            outcomes.append(f'<td>{e(state.capitalize())}</td>')
+        values = [f'{item[key]:.3g}×' if method in complete else '—' for key in ("re_rel", "rm_rel")]
+        drift = max(item["energy_drift"][f"512_s{s}"] for s in (42, 43)) if method in complete else None
+        cases.append(f'<tr><th scope="row">{e(full_name(method))}</th>{"".join(outcomes)}'
+                     f'<td>{values[0]}</td><td>{values[1]}</td><td>{f"{drift:.2e}" if drift is not None else "—"}</td></tr>')
+    return f'''<section class="card decision" id="mach9" aria-labelledby="mach9-title">
+<h2 id="mach9-title">Mach 9 decay at 512³</h2>
+<p>These setups finished both seeds with finite histories and passed the energy check. The Reynolds numbers measure small-scale activity relative to {e(data["reference_label"])} at 512³.</p>
+<div class="table-scroll"><table><thead><tr><th scope="col">Priority</th><th scope="col">Setup</th><th scope="col">Value</th>
+<th scope="col">Peak relative energy drift</th></tr></thead><tbody>{"".join(leaders)}</tbody></table></div>
+<details><summary>All 512³ setups and seed outcomes</summary><div class="table-scroll"><table><thead><tr>
+<th scope="col">Setup</th><th scope="col">Seed 42</th><th scope="col">Seed 43</th>
+<th scope="col">Kinetic measure</th><th scope="col">Magnetic measure</th><th scope="col">Peak relative energy drift</th>
+</tr></thead><tbody>{"".join(cases)}</tbody></table></div></details>
+<p class="small">FOFC means first-order flux correction. <a href="test-decay-supersonic.html#analysis-04-conservation">Energy histories</a> · <a href="media/analysis/decay_k11.json">Measured decay data</a> · <a href="turbulence.html">Driven turbulence results</a></p>
+</section>'''
 
 
 def time_ratio(rows, tests, fastest, m):
@@ -215,10 +450,6 @@ def build():
         smooth = [rows[t]["methods"][m]["order"] for t in JOBS[0][1] if t in rows and (rows[t]["methods"].get(m) or {}).get("order") is not None]
         return f'<td class="num" title="mean over the smooth-wave tests">{statistics.mean(smooth):.2f}</td>' if smooth else '<td class="num">—</td>'
 
-    tops = [f'<li><strong>{e(job)}</strong> ({", ".join(t.replace("_", " ") for t in ts)}): ' +
-            ", ".join(f"{e(full_name(m))} ({times(s)})" for m, s in top) + f'; {n} of {len(methods)} set-ups reached the accuracy on every one.</li>'
-            for job, ts, top, n in best(rows, methods, fastest)]
-
     style = ('<style>.bench{border-collapse:collapse;font-size:.82rem}.bench th,.bench td{padding:4px 6px;border:1px solid #fff;text-align:center;white-space:nowrap}'
              '.bench td small{display:block;font-size:.7rem;opacity:.85}.bench th.setup{text-align:left;font-weight:500}.bench th.job{border-bottom:2px solid #202a2a}'
              '.bench td.na{color:#9aa5a0;background:#f3f5f4}.bench td.miss{color:#64716f;background:#f3f5f4;font-style:italic}.bench a{text-decoration:none}'
@@ -238,11 +469,14 @@ def build():
     key_order = "".join(f'<i class="key" style="background:{order_colour(o)[0]}"></i>{o:g}' for o in (0.5, 1, 1.5, 2, 3))
     fetched = (ROOT/"newcodes_results"/"FETCHED").read_text().strip() if (ROOT/"newcodes_results"/"FETCHED").is_file() else ""
     return f'''{style}
-<div class="page-heading"><div><div class="eyebrow"><span>{PAGE["number"]} · Benchmark</span><span class="badge">{len(methods)} set-ups · {len(tests)} tests</span></div>
-<h1>Which code is good at what</h1><p>Twelve codes on the same tests, from the same starting states, measured the same way. Two questions per test:
-how long a set-up takes to reach a given accuracy, and how fast its error falls as the grid is refined.</p></div></div>
-<article class="card"><h3>Best at each job: least time to the accuracy</h3><ul class="checks plain">{"".join(tops)}</ul>
-<p class="small">Geometric mean, over the job's tests, of the time relative to the fastest set-up on each test; only set-ups that reached the accuracy on all of them.</p></article>
+<div class="page-heading"><div><h1>Which code is good at what</h1>
+<p>Compare tested setups from the same starting states. Check time to a target error, accuracy on a fixed grid, or which setups finished the Mach 9 decay.</p>
+<nav class="decision-jumps" aria-label="Benchmark sections"><a href="#compare">Compare setups</a> <a href="#code-guide">When to pick each code</a> <a href="#mach9">Mach 9 decay</a>
+<a href="#time">Full results</a></nav></div></div>
+{guide(rows, methods, fastest)}
+{explorer(rows, tests, methods)}
+{code_guide()}
+{decay_guide(json.loads(DECAY.read_text()))}
 <article class="card" id="time"><h3>1 · Time to a given accuracy</h3>
 <p>For each test, the error to reach is that of a standard second-order code, AthenaK PLM/HLLE/RK2, at 256² (its value is in each column's tooltip).
 Each cell is the time a set-up needs for that error at the end of the test: on one H100 for the GPU codes, on 128 cores for the CPU codes
@@ -271,18 +505,19 @@ steps are of different length, and each cell buys a different accuracy. {contras
 <p class="speed-group">CPU codes, 128 cores</p>{bars(True)}</article>
 <article class="card"><h3>How this is measured</h3><ul class="checks plain">
 <li>Every code starts from the suite's own initial state and writes the same outputs; the error is against the exact solution or a 4096² reference run.</li>
-<li>Each code runs a <em>matched</em> set-up (second order, an HLL-type solver, as close to Abel et al.'s kernels as it allows) and a <em>best</em> one (its strongest standard choice).</li>
+<li>The benchmark compares the available tested settings for each code. Where possible, these include a matched second-order setup and a higher-order setup.</li>
 <li>Precision: Abel et al.'s kernels keep their state in Float32 (the f16 kernels compute in Float16); RAMSES II runs each set-up in both fp64 and Float32 (fp32 rows); every other code runs in fp64. GPU: one NVIDIA H100; set-ups on two GPUs are counted per GPU.</li>
-<li>A run that stopped or turned non-finite counts as not reaching the accuracy at that grid; the test pages say why each stopped.</li>
+<li>A stopped or nonfinite run cannot reach the target at that grid. For MHD-ALE we also excluded 28 completed runs with nonpositive specific internal energy. Its fixed preset reached seven targets on ten eligible curves, below the paper’s 75% threshold for an overall rank. See the <a href="media/main-figures/mhdale-paper-audit.csv">run audit</a> and <a href="main-figures.html#figure-10">smooth-shear comparison</a>.</li>
 <li>Seed 42, the end time of each test. Data: <a href="media/analysis/work_precision.json">work_precision.json</a>{f"; the five newest codes as fetched {e(fetched)}" if fetched else ""}.</li></ul></article>'''
 
 
 def render(main_html, registry):
     nav = "".join(f'<a href="{e(t["page"])}"' + (' aria-current="page"' if t["id"] == PAGE["id"] else "") + f'><span>{t["number"]}</span>{e(t["nav"])}</a>' for t in registry)
+    version = hashlib.sha256((SITE/"benchmark-compare.js").read_bytes()).hexdigest()[:12]
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light"><meta name="description" content="{e(PAGE["description"])}">
-<title>Benchmark · MHD Field Notes</title><link rel="stylesheet" href="style.css"></head>
+<meta name="color-scheme" content="light"><meta name="robots" content="noindex, nofollow"><meta name="description" content="{e(PAGE["description"])}">
+<title>Benchmark · MHD Field Notes</title><link rel="stylesheet" href="style.css"><script src="benchmark-compare.js?v={version}" defer></script></head>
 <body data-test="benchmark"><a class="skip-link" href="#main">Skip to the benchmark</a>
 <header class="masthead"><a class="brand" href="index.html"><span class="brand-mark">∿</span><span>MHD <strong>FIELD NOTES</strong></span></a><div class="masthead-meta"><span class="live-dot"></span>LOCAL RESEARCH NOTEBOOK <span class="separator">/</span> BENCHMARK</div></header>
 <nav class="test-nav" aria-label="Physics tests">{nav}</nav>

@@ -1,27 +1,32 @@
 # MHD-ALE tuning beyond the current sheet
 
-[Measured runs](mhdale-tuning.csv) · [Native energy budgets](mhdale-remap-budget.md)
+[Publication decisions](mhdale-publication.md) · [Measured runs](mhdale-tuning.csv) · [Native energy budgets](mhdale-remap-budget.md)
 
 ## December 27, 2026 snapshot
 
-Sherlock completed 46 of 53 main validation runs. Including one reused 128² boosted KH control gives 47 results. Of these, 29 passed the checks and 18 flagged nonpositive values in rotor or blast runs. See the [validation table](mhdale-validation-progress.csv) for individual outcomes. Separate tuning experiments are still running.
+Sherlock completed 50 of 53 main validation runs. Including one reused 128² boosted KH control gives 51 results. Of these, 33 passed the checks and 18 flagged nonpositive values in rotor or blast runs. See the [validation table](mhdale-validation-progress.csv) for individual outcomes. Separate tuning experiments are still running.
 
-**Preliminary 256² uniform Kelvin–Helmholtz comparison.** At t = 1.5 of 3, switching off artificial viscosity reduced magnetic vector relative L1 error from 22.68% to 0.188% against AthenaK and from 22.68% to 0.164% against RAMSES. Both references use 4096² fields averaged to 256². The two stock runs share the same initial fields, executable, eight ranks and ten-step remapping schedule. The [matched snapshots](mhdale-kh-fine-partial.csv) cover the first half of the evolution. The [analysis](../scripts/ale_kh_fine_partial.py) requires the original simulation outputs. Final energy, late-time errors, runtime and applicability to shocks remain open.
+**Uniform KH at 256².** Against AthenaK, switching off artificial viscosity reduced mean magnetic relative L1 from 32.25% to 2.71%. RAMSES gave 32.25% and 2.49%. Density, velocity and magnetic errors were lower at every one of the 30 post-start times with either reference. Both stock runs used the same eight-rank configuration and a ten-step remap interval. Elapsed times were 33,300 s with viscosity and 24,922 s without, a 25.2% reduction in separate allocations. The absolute total energy drift fell from 0.0114% to 0.0027%. See the [full checks](#completed-256²-uniform-kh-with-stock-viscosity-off) for late-time errors, sampling and the corrected comparison. This recommendation applies to smooth uniform KH.
 
-## Which settings to use for the next comparisons
+![Uniform KH refinement with and without artificial viscosity](mhdale-kh-fine.png)
+
+**Localized KH at 256².** With viscosity on, [mean magnetic relative L1](mhdale-localized-summary.csv) was 0.5853 for ten steps, 0.5615 for twenty steps and 0.5174 for distortion. The distortion trigger beat ten steps for all three fields at every post-start time. The [timings](mhdale-validation-progress.csv) were 33,932, 34,238 and 30,731 seconds respectively. Twenty steps had the lowest endpoint density error, but all three magnetic endpoint errors exceeded unity. The lower mean errors do not establish late-time agreement.
+
+## Settings evaluated during tuning
 
 | Problem | Current choice | What would change it |
 |---|---|---|
-| [Entropy advection](#entropy-decision-after-both-repeat-blocks) | Degree 4/3, distortion trigger | Positive fit helps on smooth entropy. Check inversion retries and Gauss output. |
-| [Uniform KH](#ten-step-viscosity-off-result-at-128²) | Stock viscosity off for smooth KH. Distortion at 64² for full-history errors. Ten steps verified at 128². | Compare boost, higher degree and 256² refinement. Keep shock protection separate. |
-| [Localized KH](#localized-kh-at-256²-with-full-viscosity) | Distortion for mean errors at 128² and 256² with viscosity on | Compare twenty steps at 256² and viscosity off at 128². |
-| [Orszag–Tang](#orszagtang-at-256²) | Twenty steps for field errors, distortion for energy | Check CFL sensitivity and repeat timing before recommending on cost. |
-| [Fast and slow waves](#slow-wave-decision-after-all-six-128²-trials) | Degree 2/1, distortion trigger and full viscosity for the 128² slow wave | Higher order retained the damping. Check selective viscosity and fast waves. |
-| [Rotor](#rotor-thermal-limiting-at-64²-and-128²) | Quadratic energy in the stock solver and transfer-only limiting in the private build | Check corners and 256², then compare with degree 4/3. |
+| [Entropy advection](#entropy-decision-after-both-repeat-blocks) | Degree 4/3, distortion trigger | Positive fit helps on smooth entropy. Use Gauss output with inversion retries in the experimental fit. Check scaling beyond 128². |
+| [Uniform KH](#ten-step-viscosity-off-result-at-128²) | Stock viscosity off for smooth KH. Distortion at 64² for full-history errors. Ten steps verified through 256². | The [128² boost check](mhdale-kh-pairs.csv) passed. Keep shock protection separate. |
+| [Localized KH](#localized-kh-at-256²-with-full-viscosity) | Distortion for mean errors at 128² and 256² with viscosity on | With viscosity off, ten steps reduced the 128² mean error from 69.2% to 13.6%. |
+| [Orszag–Tang](#orszagtang-at-256²) | Twenty steps for field errors, distortion for energy | At 128² use CFL 0.7 for twenty steps and 0.5 for distortion. Verify at 256² before extending. |
+| [Fadeev](#fadeev-island-motion) | Keep the stock control. No preferred setting yet. | The early rebound is resolved. No additional trial is scheduled. |
+| [Fast and slow waves](#slow-wave-decision-after-all-six-128²-trials) | Distortion trigger, viscosity off. Fast wave favors 4/3 at CFL 0.5. Slow wave favors 2/1 at CFL 0.25 in the diagnostic build. | [Check stock CFL trials](#slow-wave-physical-cfl-at-128²) before extending beyond these grids. |
+| [Rotor](#rotor-thermal-limiting-at-64²-and-128²) | Quadratic energy in the stock solver. Transfer-only limiting failed the 64² corner check. | Compare types 1 and 3 at 256² and check full limiting. |
 | [Blasts and current sheet](#physical-checks-before-ranking) | Withhold settings that fail positivity | For the B=50 blast, test the thermal limiter with conservative transfers. Keep current sheet separate. |
-| [Tóth](#tóth-initialization-positivity-and-energy) | Withhold all five archived grids. At 64² the thermal limiter passes the sampled checks but the bilinear start lacks energy. | At both 64² and 128² compare corrected starts with and without global transfer constraints. |
-| [Brio–Wu](#rotated-shock-initialization) | Degree 2/1 for aligned density accuracy per cost | Check the inclined magnetic discontinuity independently. |
-| [Field loop](#planar-field-loop-and-magnetic-degree) and [GEM](#gem-flux-and-field-reversals) | Loop degree 4 for cost, 6 for accuracy against continuous translation | Verify initial magnetic representation and measure flux evolution. |
+| [Tóth](#tóth-initialization-positivity-and-energy) | Withhold archived results that fail positivity. The balanced bilinear start with thermal limiting and global conservation passed at 64² and 128². | Compare constant and linear energy at 256². |
+| [Brio–Wu](#rotated-shock-initialization) | Degree 2/1 for aligned density accuracy per cost | For the diagonal jump, projection improved mean errors through 256² but increased the final peak normal-field error at 256². |
+| [Field loop](#planar-field-loop-and-magnetic-degree) and [GEM](#gem-flux-and-field-reversals) | Loop degree 4 for cost. Degree 10 minimized 64² translation error. GEM degree 6 reduced jumps at transfers. | Reassess cost after the remap CFL experiment. |
 
 The sections below include earlier snapshots of work in progress. Follow the links above for the relevant decisions. Changes to solver source remain experimental and separate from stock configuration choices.
 
@@ -950,3 +955,145 @@ The [pressure comparison](../scripts/ale_kh_grid_pressure.py) uses the ten-step 
 Over 30 post-start times against AthenaK, turning off artificial viscosity reduced full-field pressure RMS error from 0.21465 to 0.01171 at 64² and from 0.11353 to 0.00410 at 128². The fixed band reveals a tradeoff. Error rose from 0.00499 to 0.00603 at 64² but fell from 0.00762 to 0.00157 at 128². Both the grid-relative band and the RAMSES reference give the same direction at each resolution. This applies only to smooth uniform KH.
 
 For comparison with the archived 256² control use t = 0.6, 1.2, 1.8, 2.4 and 3.0 on every grid. With viscosity on, the AthenaK fixed-band RMS errors at 64², 128² and 256² are 0.00745, 0.01064 and 0.01006. The full-field error falls across these grids even though this band does not show a steady decrease. The five-time sample gives the same on/off preference at each of the two coarser resolutions.
+
+## Completed 256² uniform KH with stock viscosity off
+
+Job 57125464 reached t = 3 and postprocessed all 31 outputs. Its Slurm status is FAILED because the original verification used the archived 16-rank control. That starting state differed in 12 values of By by at most 1.285 × 10⁻¹⁶. The [corrected checker](../sherlock_mhdale/shear/fine.py) used the concurrent eight-rank control with the same binary, options, seed and input file. Their native double-precision initial dumps are byte-identical. Recheck from the project root with `PYTHONPATH=scripts:sherlock_mhdale python3 sherlock_mhdale/shear/fine.py local` using the local archives.
+
+The run took 24,922 s on eight ranks, 7,440 steps and 743 remaps. Native total energy drift was +0.00270%, maximum mean-field error 3.91 × 10⁻¹⁵ and maximum native divergence error 1.69 × 10⁻¹². Neither the native transfer checks nor the sampled fields flagged nonpositive values. Five outputs each missed one of 4,194,304 quadrature samples. No cell was empty. None of the five post-start times in the peer comparison had missing samples.
+
+With viscosity off, the [30-time mean magnetic relative L1](mhdale-kh-grid-pressure.csv) against AthenaK fell from 0.2292 to 0.06594 to 0.02715 at 64², 128² and 256². The 256² endpoint error was higher at 0.11648. Against RAMSES the corresponding 256² mean and endpoint were 0.02489 and 0.10443. The fixed-band pressure residual RMS against AthenaK fell from 0.00157 to 0.000625 between 128² and 256², while the grid-relative high-frequency residual rose slightly from 0.00343 to 0.00365. The latter band moves with resolution.
+
+At [five common post-start times](mhdale-kh-sparse.csv) on 256², the viscosity-off mean magnetic error was 0.03815 against AthenaK and 0.03465 against RAMSES. The next lowest among the two presets each of AthenaK, Athena++ and RAMSES was Athena++ best at 0.10407 and 0.10324. MHD-ALE also had the smallest velocity error, while Athena++ best had slightly smaller density error. This comparison holds resolution fixed. It does not establish cost efficiency or apply to shocks.
+
+## Remap CFL and physical CFL
+
+For smooth uniform KH, the [64² paired timings](mhdale-kh-remap-cost.csv) varied the CFL of the internal remap integration only. The physical CFL stayed at 0.5 with stock viscosity off. In one eight-rank allocation the order was 0.1, 0.2, 0.4, 0.4, 0.2, 0.1. Every reverse repeat matched all 31 saved states byte for byte. The 0.1 control reproduced the earlier run. All six passed the physical checks.
+
+| Remap CFL | Mean seconds | Total remap substeps | Mean magnetic L1 vs AthenaK | Total energy drift |
+|---|---:|---:|---:|---:|
+| 0.1 | 440.36 | 19,428 | 0.2292002 | −0.002065% |
+| 0.2 | 296.62 | 9,870 | 0.2292003 | −0.002067% |
+| 0.4 | 223.13 | 5,108 | 0.2292025 | −0.002114% |
+
+The 0.4 setting delivered 1.97× speedup at a relative increase of 0.00097% in mean magnetic error. The coarse-grid endpoint error remained above unity. This experiment identifies a cost saving on this grid and does not resolve the late-time flow. The [analysis](../scripts/ale_kh_remap_cost.py) checks both reference codes.
+
+For Orszag–Tang, [job 57130379](mhdale-ot-cfl.csv) changed the physical CFL from 0.5 to 0.7 at 128² with viscosity on. With twenty-step remapping, mean density and magnetic errors fell by 0.98% and 0.83% with either reference. Both improved at all 20 outputs. Velocity error fell by 0.87% on average. Repeated steps rose from 35 to 53, while remaps fell from 40 to 34. At the distortion trigger, mean magnetic error instead rose by 0.11% and total energy drift went from −0.00409% to +0.03194%. Prefer twenty steps at 0.7 for field accuracy at this resolution and the distortion trigger at 0.5 for total energy. These were separate allocations, so timing comparisons require repeats.
+
+
+Job 57214237 follows the paired KH trials in the serial queue. It repeats the [remap timing experiment](../sherlock_mhdale/shear/remap_cost.sbatch) on 128² in order 0.1, 0.4, 0.4, 0.1 using the same eight ranks. The 64² test used all six trials and the reference remains the archived viscosity-off state at the corresponding resolution.
+
+## Entropy output rules after inversion retries
+
+[Job 57131836](mhdale-entropy-output.csv) compared midpoint and composite two-point Gauss samples using the positive degree 4/3 fit. The [independent checks](../scripts/ale_entropy_output.py) found zero missing or duplicated points across all 84 frames. Both rules used 64 sample points per output cell, with identical native time steps and magnetic audit histories. Over 20 post-start times the mean absolute error in double-precision cell-average density fell from 1.600 × 10⁻⁶ to 3.608 × 10⁻⁷ at 64² and from 3.994 × 10⁻⁷ to 2.265 × 10⁻⁸ at 128². After rounding the 128² Gauss result to single precision, the mean error was 3.446 × 10⁻⁸. The measured improvement comes from output integration. No remaps occurred on this smooth translation test.
+
+## Rotor corners and strong blast checks
+
+Jobs 57132104 and 57136741 stopped after the first 64² solves. The study driver omits four fixed Tóth and Fadeev lines present in the validation driver. The [schema check](../sherlock_mhdale/thermal/thermal_spec.py) verifies both original hashes and allows exactly this difference for the rotor and blast. Both controls matched the paired initial fields and reproduced every earlier saved frame.
+
+* The blast with the full thermal limiter passed the positive density and energy checks, but total energy drift was +4.365%, including +4.356% accumulated over remaps.
+* The rotor with transfer-only limiting had positive sampled pressure (minimum 0.0554), yet 18 closed-element checks flagged nonpositive values. Minimum specific internal energy was −0.002057. Withdraw the earlier transfer-only recommendation.
+
+Jobs 57214360 and 57214365 follow 57214237. Both use the resume option in fresh directories, verify the original build and inputs, and check the completed 64² runs before continuing with the remaining trials. The rotor check triggers full limiting whenever transfer-only limiting fails.
+
+## Quadratic rotor density bounds at 64² and 128²
+
+[Job 57142536](mhdale-rotor-bounds.csv) reproduced every saved state and native magnetic audit from the instrumented type-1 control with the stock executable. All six configurations passed the sampled checks. At both grids the positivity-only bound (type 1) minimized mean density, velocity and magnetic errors over 15 times. Its minimum closed-grid density fell below 4 × 10⁻¹³. Type 3 raised this minimum to 0.600 at 64² and 0.578 at 128². At 128², changing type 1 to 3 increased mean magnetic error from 0.01530 to 0.01562 and total energy drift from +0.211% to +0.249%. Type 2 yielded a larger minimum density (0.681) but a mean magnetic error of 0.01768 and drift of +0.887%. [Job 57218917](../sherlock_mhdale/thermal/rotor_fine.sbatch) follows 57214365 and checks types 1 and 3 on the same instrumented binary at 256².
+
+## Rotated Brio–Wu at 256²
+
+[Job 57140472](mhdale-shock-history.csv) saved every other field at 256². Use outputs 2, 4, 6, 8 and 10 on all three grids. Projecting the diagonal initial discontinuity reduced mean magnetic error by 11.2%, 5.8% and 4.1% at 64², 128² and 256². At 256² the mean normal-field discrepancy fell from 0.000672 to 0.000600, but the peak at the last time rose from 0.00842 to 0.00876. Energy drift rose from +0.0249% to +0.0435%. The projected start improved all three mean field errors at nearly equal cost (559 versus 554 seconds). The stock run retained smaller final peak normal-field error and energy drift at this resolution.
+
+## Higher potential degrees on the planar field loop
+
+At 64² the [higher-degree trials](mhdale-higher.csv) used the distortion trigger and never remapped. Over 20 post-start times against the translated continuous field, the mean magnetic error fell from 0.002896 at degree 6 to 0.001570 at degree 8 and 0.001134 at degree 10. Times rose from 183 to 353 to 571 seconds. At degree 8, increasing quadrature order from 19 to 23 changed mean error by less than 4 × 10⁻¹¹ and cost 18% more. Degree 7 beat 6 for mean error but lost at the endpoint. Compare [the full time series and controls](../scripts/ale_refined_controls.py) before choosing a degree. These runs measure translating a represented field and sampling it, without testing transfer accuracy.
+
+## GEM potential degree at 128²
+
+[The five fixed-point histories](mhdale-gem-transfer.csv) now include job 57144940. With ten-step remapping, the net change introduced at transfers was −1.181% of the initial potential difference for degree 3, −0.309% for degree 4 and +0.0132% for degree 6. Summing absolute jumps gives 1.674%, 0.548% and 0.0552%. Thus the smaller net change at degree 6 also reflects smaller individual changes. Internal quadrature order varies with degree. Fixed coordinates need not track magnetic nulls.
+
+Mean magnetic relative L1 against AthenaK was 0.008954, 0.008852 and 0.008897, respectively. Timings were 1,038, 1,486 and 4,037 seconds, with the degree-3 timing from a separate allocation. Degree 6 is useful for the transfer diagnostic. Degree 4 gave the smallest mean magnetic error in this group, with only a 1.1% improvement over degree 3. The final two-row flux estimates for degrees 4 and 6 were both about 0.219 even though the native potential differences were 0.19940 and 0.20002.
+
+![GEM fixed-point flux and changes during remapping](mhdale-gem-transfer.png)
+
+## Fast and slow waves at matched settings
+
+The retry (57147089_0) completed all 18 trials. Together with the earlier slow-wave block there are [24 verified runs](mhdale-wave-summary.csv). At 128² the ten-step viscosity-on controls reproduced all 11 archived fields byte for byte. The [field analysis](../scripts/ale_wave_fields.py) divides the sum of absolute differences by the sum of absolute departures of the reference from its spatial mean. For vectors take the Euclidean norm at each cell. Include any simulated mean bias in the numerator. Recover pressure and velocity from the saved conserved fields before comparing.
+
+[Mean relative errors](mhdale-wave-fields.csv) over ten post-start times, using the same distortion trigger for all rows below.
+
+| Wave at 128² | Degree | Viscosity | Density | Velocity | Magnetic | Pressure | Seconds |
+|---|---|---|---:|---:|---:|---:|---:|
+| Fast | 2/1 | On | 7.79% | 7.94% | 7.70% | 7.76% | 97 |
+| Fast | 2/1 | Off | 7.52% | 4.41% | 7.14% | 5.28% | 53 |
+| Fast | 4/3 | On | 7.73% | 7.88% | 7.65% | 7.70% | 174 |
+| Fast | 4/3 | Off | 3.47% | 2.24% | 3.79% | 2.29% | 101 |
+| Slow | 2/1 | On | 10.20% | 10.05% | 9.96% | 10.19% | 355 |
+| Slow | 2/1 | Off | 7.19% | 44.19% | 50.23% | 5.23% | 148 |
+| Slow | 4/3 | On | 10.19% | 10.05% | 9.96% | 10.18% | 572 |
+| Slow | 4/3 | Off | 76.86% | 19.98% | 59.24% | 40.55% | 628 |
+
+Degree 4/3 without artificial viscosity had the lowest mean density, magnetic and pressure errors among the six fast-wave settings at both resolutions. Its mean magnetic error was 3.75% at 64² and 3.79% at 128². About two thirds of final magnetic residual power lay outside the wave direction on both grids. This weak refinement trend motivates [job 57226164](../sherlock_mhdale/waves/fine.sbatch), four 256² runs after 57218917. Use the five common post-start times for refinement. On the slow wave retain degree 2/1 with viscosity among stock choices. The distortion trigger never fired with that configuration, but fired 217 times at degree 4/3 without viscosity.
+
+## Slow wave physical CFL at 128²
+
+![Slow wave time-step sensitivity](mhdale-wave-cfl.png)
+
+In job 57149328 the instrumented executable reproduced all eleven stock fields in the ten-step viscosity-off control and both distortion-triggered degree 2/1 controls. With viscosity off and ten-step remapping, the solver gained 0.955835% native mass, entirely at transfers. Uniform-grid sampling indicated +0.954305%. The distortion-triggered run without viscosity had no remaps and conserved native mass within roundoff, but the sampled estimate shifted by +0.00403%. Its mean velocity and magnetic errors were 44.2% and 50.2% of the respective wave signals.
+
+With the same distortion trigger and viscosity off, reducing the physical CFL from 0.5 to 0.25 improved [mean errors](mhdale-wave-viscosity.csv) to 0.139% for density, 0.043% for velocity, 0.115% for magnetic field and 0.117% for pressure. Both runs had zero transfers. Mean magnetic error outside the propagation direction, expressed as RMS relative to the signal, fell from 58.16% to 0.097%. The smaller step increased runtime from 162 to 247 s. The full-viscosity control took 376 s and lost 17.39% of its initial density amplitude, while the half-CFL solution gained 0.00043%.
+
+Job 57150139 held the quadratic viscosity term fixed and scaled only the linear term. At multipliers 1, 1/4, 1/16 and 0, mean magnetic errors were 9.96%, 2.65%, 0.737% and 2.83%. The zero multiplier reduced damping but increased off-axis noise. Reducing CFL with viscosity disabled gave lower error without changing the viscosity formulation. These measurements are for smooth waves over one period.
+
+The [local checks](../scripts/ale_wave_viscosity.py) recompute native mass, saved-reference agreement and the four field errors. [Stock verification job 57227919](../sherlock_mhdale/waves/cfl.sbatch) follows 57226164. It requires the 128² slow-wave half-CFL run to match all instrumented fields byte for byte. Test both waves at 64² and 128², both degree pairs and CFL 0.25, plus degree 2/1 at 0.20, 0.30, 0.35 and 0.40 on 128².
+
+
+## Physical time step and remap frequency on KH
+
+At 256² without viscosity, the last output at t = 3 has pressure residual RMS 0.01496, of which 0.01403 is in modes above N/4. The corresponding 128² values are 0.01329 and 0.01139. Because halving CFL suppressed transverse noise on the slow wave, [job 57227971](../sherlock_mhdale/shear/kh_step.sbatch) checks the same idea on smooth KH. Use the 128² baseline with viscosity off, physical CFL 0.5 and a ten-step interval. Add the other three combinations of CFL 0.25 or 0.5 and intervals 10 or 20. The two intervals help separate step-size effects from changes in the number of transfers. Hold remap CFL at 0.1. Run after 57227919.
+
+## Tóth with balanced starts and global transfer constraints
+
+The [heat trials](mhdale-toth-heat.csv) restored the kinetic energy lost by interpolating the initial discontinuity as internal energy. They started within 0.002% of the reference total energy at 128². Neither symmetric velocity choice alone prevented negative specific internal energy. Both passed the sampled checks with thermal limiting. The bilinear start with linear specific energy then drifted by +0.900% at 128².
+
+With the same start and limiter, [global mass, momentum and total energy correction at transfers](mhdale-toth-conserve.csv) reduced that drift to +0.0271%. Absolute sampled final momentum along the shock normal fell from 0.00397 to 0.000056. Mean density and magnetic errors against AthenaK fell from 0.08610 and 0.05980 to 0.08568 and 0.05927. With constant specific energy the corrected run had mean density error 0.08163, magnetic error 0.05965 and +0.0492% energy drift. Minimum specific energy on the closed grid was 1.50 for constant energy and about 10⁻¹⁰ for linear energy. Athena++ agreed on the ordering. Without the global correction constant energy had smaller errors but lost 3.52% total energy.
+
+[Job 57230776](../sherlock_mhdale/toth/fine.sbatch) follows 57227971 and checks both energy degrees at 256² with ten-step and distortion-triggered remapping. All use the same experimental binary, bilinear balanced start, thermal limiting and global correction. These constraints apply to integrals. They do not guarantee local conservation or accuracy.
+
+
+## Matched wave comparison at 128²
+
+[All four field errors](mhdale-wave-peers.csv) use identical analytic reference files verified byte for byte at each output. The [comparison](../scripts/ale_wave_peers.py) averages the ten post-start errors relative to the fluctuation in each field. It covers the two suite presets of AthenaK, Athena++ and RAMSES. None was retuned here. These comparisons concern accuracy at fixed grid size and do not establish a speed ranking.
+
+On the slow wave, the instrumented degree 2/1, distortion-triggered run without viscosity at CFL 0.25 had mean magnetic error 0.1155%, compared with 0.3471% for the lowest-error peer (RAMSES matched). Its mean density, velocity and pressure errors were also lower than those of all six presets. This is one resolution and a selected setting. Confirm it with the stock replay and refinement.
+
+On the fast wave, the best MHD-ALE magnetic result at CFL 0.5 was 3.787% (degree 4/3, distortion, viscosity off), above all six peer values of 0.0262–0.7354%. The comparison at smaller CFL is pending.
+
+## Shear-sensitive Orszag–Tang at 128²
+
+With the distortion trigger, switching the quadratic viscosity to the zero-floor shear sensor reduced the magnetic error on average. For the [time-integrated comparison](mhdale-ot-sensor.csv) using the trapezoid rule over all 21 outputs, the decrease was 14.35% against both AthenaK and RAMSES. The sensor won at 18 of 20 post-start times, but total energy drift went from −0.0041% to −0.1859%. The ten-step case improved mean magnetic error by 15.07% with a much smaller change in drift, from −0.0954% to −0.1019%. Assess the same six output times when comparing to 256².
+
+## Fadeev island motion
+
+[Six common times](mhdale-fadeev.csv) from the archived 64², 128² and 256² runs were compared with restricted AthenaK 4096² and Athena++ 2048² fields using `scripts/ale_fadeev.py`. All three solvers started at rest. Both signed magnetic perturbation amplitudes matched the cell-averaged prediction to within 0.01% on all grids. This rules out an omitted or reversed initial kick in the saved fields.
+
+At 256² the mean midline flux difference between the maximum and the center of each chain was 0.05910 initially. At t = 6 it was 0.05916 for ALE, 0.00068 for AthenaK and 0.00024 for Athena++. ALE also retained nearly the initial difference at 64² and 128². At 256² the magnetic relative L1 differences at t = 6 were 13.30% and 13.01% against the two references, which differed by 3.67%. By t = 10 the references differed by 42.33% relative to AthenaK. Compare the early motion through t = 6 first. A midline flux difference alone cannot establish magnetic topology or a physical reconnection rate.
+
+Total energy drift was +0.183%, −0.092% and −0.352% in ascending grid order. The cumulative remap contributions agree with these totals to within 0.0001 percentage points. Saved fields passed the positivity checks. Only the 64² native log was available for the intermediate-stage audit.
+
+### First approach and rebound
+
+![Fadeev magnetic peak separation and flux difference](mhdale-fadeev-history.png)
+
+The [quarter-time histories](mhdale-fadeev-history.csv) resolve a rebound that is easy to miss in the six snapshots above. For each signed chain profile, measure the distance between the highest flux locations in the left and right halves, then average the two chains. All curves use 128² fields, including the two restricted references. Peak coordinates are quantized at the grid spacing and can switch between local maxima.
+
+| Peak separation / box length | t = 1 | t = 1.5 | t = 2.5 |
+|---|---:|---:|---:|
+| MHD-ALE | 0.297 | 0.219 | 0.391 |
+| RAMSES HLLD | 0.297 | 0.203 | 0.406 |
+| AthenaK 4096² | 0.297 | 0.203 | 0.188 |
+| Athena++ 2048² | 0.297 | 0.203 | 0.172 |
+
+MHD-ALE reproduces the initial approach. Its peaks then separate again while the central flux difference remains nearly constant. RAMSES HLLD at the same grid size also rebounds. With no explicit resistivity, fitting the merger rate of one numerical reference could reward extra diffusion. Track the first minimum, rebound, flux change, energy drift and positivity separately.
+
+The prepared 64² pilot in `sherlock_mhdale/shear/islands.sbatch` crosses artificial viscosity on/off with a ten-step interval or a distortion threshold of 1.25. It ends at t = 3 with 13 outputs and a fresh eight-rank control. Verify the deployed binary hash and identical starting fields across all four before comparing. These trials were never submitted and are outside the publication scope.

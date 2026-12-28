@@ -1,5 +1,9 @@
 # Handoff
 
+## MHD-ALE publication update, 2026-12-27
+
+See [publication decisions](docs/mhdale-publication.md) and [run audit](docs/mhdale-paper-audit.csv). Preserve the original completion count of 76/77. Of those completions 28 fail the native energy check. The remaining runs give 7 hits on 10 eligible curves. The tuned viscosity-off result is a separate smooth KH comparison (main Figure 10). The original boost spectra use viscosity on. Avoid merging the baseline, projected, and tuning archives. The publication pass uses existing runs. Only a specific publication blocker would justify a new trial.
+
 Written 2026-10-11 (late evening, Pacific) so the work can go on from another computer or with another assistant.
 Read this first, then `README.md` and `docs/` (codes, tests, results, issues found, Sherlock, notebook, data, status).
 

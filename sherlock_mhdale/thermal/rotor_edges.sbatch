@@ -23,17 +23,29 @@ root="$MHD_CODES/mhdale-yipihey"
 src="$root/build-abel-l2"
 echo "4cccaf92fe71751cf0d770ebca73d58979724c05d566d795321b2256dbe4b39c  $src/MHD" | sha256sum -c -
 sha256sum -c inputs.sha256
-mkdir build
-cp -p "$src"/*.{cpp,hpp,o} "$src/makefile" build/
-python3 patch.py build
-python3 edges.py build
-make -C build -j 8 MFEM_INSTALL_DIR="$root/mfem-install" MHD
-sha256sum build/MHD > built.sha256
+if [[ ${1:-fresh} == resume ]];then
+  prior="$SCRATCH/mhd-ale-rotor-edges"
+  (cd "$prior" && sha256sum -c inputs.sha256 && sha256sum -c built.sha256)
+  ln -s "$prior/build" build
+  cp "$prior/built.sha256" .
+  sha256sum -c built.sha256
+  mkdir N64
+  ln -s "$prior/N64/mode-2" N64/mode-2
+  python3 rotor_edges.py 64 2
+else
+  mkdir build
+  cp -p "$src"/*.{cpp,hpp,o} "$src/makefile" build/
+  python3 patch.py build
+  python3 edges.py build
+  make -C build -j 8 MFEM_INSTALL_DIR="$root/mfem-install" MHD
+  sha256sum build/MHD > built.sha256
+fi
 bundle="$SCRATCH/mhd-study/sherlock_mhdale"
 unset ABEL_POINT_VALUES ABEL_IC_ORDER ABEL_ELEM_CELLS ABEL_POSITIVE_FIT
 for n in 64 128 256;do
   for mode in 2 1;do
     if [[ $mode == 1 && ! -f $here/N$n/need_full ]];then continue;fi
+    if [[ ${1:-fresh} == resume && $n == 64 && $mode == 2 ]];then continue;fi
     export ABEL_LIMIT_HEAT="$mode"
     out="$here/N$n/mode-$mode/data"
     mkdir -p "$(dirname "$out")"

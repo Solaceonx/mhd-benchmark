@@ -37,6 +37,10 @@ NORMS=("L1","L2","Linf")
 ALE_TESTS=re.search(r'^MHDALE_TESTS="([^"]+)"',(ROOT/"sherlock_mhdale/options.sh").read_text(),re.M).group(1).split()
 OURS=sd.GPU_METHODS+sd.FIXED+sd.ORDER_GLM
 METHODS=OURS+sd.EXTERNAL+sd.ORDER[len(sd.ORDER_GLM):]+sd.AREPO+sd.GIZMO+("mhdale_ale",)+sd.NEWCODES+sd.RAMSES2
+# In data.json (the tables and the benchmark) but not in the figures (Data.methods): AthenaK and AthenaPK in single
+# precision, and the second referee round's set-ups (sweep_data.GPU_F32, REFEREE2)
+TABLE_ONLY=tuple(m for m in sd.GPU_F32+sd.REFEREE2 if m not in METHODS)
+METHODS=METHODS+TABLE_ONLY
 AFTER_SWEEP=sd.NEWCODES+sd.RAMSES2      # the codes with their own panels (RAMSES II in single precision: tables only)
 # The six codes added after the sweep (five new codes and RAMSES II) get their own panels (twelve hues cannot share axes), with this run in the
 # reference grey as the common yardstick; GREY holds it while those panels are drawn (groups).
@@ -168,7 +172,7 @@ class Run:
                 <=1e-5*max(1,abs(self.diag["time"][-1])))
 
     @property
-    def gpu(self):return self.method in OURS or self.method.startswith("athenak") or self.method.split("_")[0] in ("athenapk","cholla","pluto","ramses2","ramses2f32","castro","nyx")
+    def gpu(self):return self.method in OURS or self.method.startswith("athenak") or self.method.split("_")[0] in ("athenapk","athenapkf32","cholla","pluto","ramses2","ramses2f32","castro","nyx")
 
     @functools.cached_property
     def environment(self):
@@ -193,7 +197,9 @@ class Data:
             if method not in METHODS:continue
             path=self.sw.path(test,method,n,"run.toml",seed)
             if path and path.is_file():
-                meta=self.sw.meta(*key);row=self.sw.fixed.get(key) or self.sw.order.get(key) or self.sw.newcodes.get(key) or self.sw.ramses2.get(key)
+                meta=self.sw.meta(*key);row=self.sw.fixed.get(key) or self.sw.order.get(key) or self.sw.newcodes.get(key) or self.sw.ramses2.get(key) or self.sw.referee2.get(key)
+                if sd.reached_end(meta,self.sw.configs[test]["t_end"]):     # finished; one intermediate output not written
+                    meta=dict(meta,status="complete",note=meta.get("error","").split("\n")[0])
                 if row and row["state"]=="stopped" and meta.get("status")=="complete":   # ran to the end, not a result (sweep_data.blew_up)
                     meta=dict(meta,status="not a result",error=row["note"],result_until=row["reached"])
                 self.runs[key]=Run(test,method,n,seed,path.parent,meta,self.sw.diag(*key) or {},planned)
@@ -204,12 +210,16 @@ class Data:
                 m=tomllib.loads(p.read_text());test=m.get("test")
                 if test not in self.sw.configs:continue
                 n=int(m["N"]);seed=int(m.get("seed",42));key=(test,"mhdale_ale",n,seed)
+                from ale_paper_audit import eligible
+                if m.get("status")=="complete" and not eligible("baseline",test,n):
+                    m=dict(m,status="not a result",error="MHD-ALE positivity audit failed or unavailable")
                 self.runs[key]=Run(test,"mhdale_ale",n,seed,p.parent,m,sd.read_csv(p.parent/"diagnostics.csv") or {},{})
 
     def methods(self,test):
         out=self.sw.labels(test,fixed=True)+[m for m in sd.AREPO if test in sd.AREPO_TESTS]+[m for m in sd.GIZMO if test in sd.GIZMO_TESTS]
         if test in ALE_TESTS:out.append("mhdale_ale")
         out+=[m for m in AFTER_SWEEP if self.sw.grids(test,m)]
+        if "ct_fix" in out and "ct" in out:out.remove("ct")     # the CT prototype as received was first order: its fix only (data.json keeps both)
         return list(dict.fromkeys(out))
 
     def select(self,test,n=None,seed=42,methods=None):
@@ -627,8 +637,8 @@ def section(test, figure_prefix=None, data_test=None):
         options="".join(f'<option value="{e(m)}">{e(style(m)["label"].replace("Abel ","").replace("$c_h$","cₕ"))}</option>' for m in methods if m in OURS)
         families=list(dict.fromkeys(m.split("_")[0] for m in methods if m not in OURS))
         names=dict(athenak="AthenaK",ramses="RAMSES",athenapp="Athena++",arepo="AREPO",gizmo="GIZMO",mhdale="MHD-ALE + our fixes",
-                   athenapk="AthenaPK",cholla="Cholla",pluto="gPLUTO",enzo="Enzo",phantom="Phantom",ramses2="RAMSES II",ramses2f32="RAMSES II fp32")
-        external="".join(f'<option value="{e(m)}">{e(names[m])}</option>' for m in families)
+                   athenapk="AthenaPK",cholla="Cholla",pluto="gPLUTO",enzo="Enzo",phantom="Phantom",ramses2="RAMSES II",ramses2f32="RAMSES II fp32",castro="Castro",nyx="Nyx")
+        external="".join(f'<option value="{e(m)}">{e(names.get(m,m))}</option>' for m in families)
         parts.append('<div class="comparison-controls" hidden style="position:sticky;top:0;z-index:4;background:var(--paper);padding:8px 0"><div class="toolbar" style="flex-wrap:wrap;justify-content:flex-start;margin-bottom:6px">'
             '<label class="control-group">Abel kernel <select class="field-select" name="abel-kernel"><option value="">All kernels</option>'+options+'</select></label>'
             '<label class="control-group">External code <select class="field-select" name="external-code"><option value="">All external codes</option>'+external+'</select></label>'
@@ -647,6 +657,16 @@ def section(test, figure_prefix=None, data_test=None):
     parts.append(f'<article class="card"><h3>Source records and reproduction</h3><p><a href="media/analysis/{e(data_test)}/data.json">Numerical data and run metadata (JSON)</a> · <a href="media/analysis/{e(data_test)}/runs.csv">Run table (CSV)</a></p><p class="small">Build: <code>{build_command}</code>. Runtime comparisons state each measurement scope.</p></article></section>')
     if methods:parts.append('<script>'+ (ROOT/"scripts/test_analysis_view.js").read_text()+'</script>')
     return "\n".join(parts)
+
+
+def build_data(data,test):
+    """data.json and runs.csv only (--data-only): the tables and the benchmark read them; the figures and the manifest stay."""
+    root=OUT/test;root.mkdir(parents=True,exist_ok=True);rows=table(data,test);runs=data.select(test,seed=None)
+    numerical=dict(test=test,config=data.sw.configs[test],runs=rows,diagnostics=[dict(method=r.method,N=r.n,seed=r.seed,series=r.diag,errors=data.errors(test,r.method,r.n,r.seed)) for r in runs])
+    (root/"data.json").write_text(json.dumps(clean(numerical),allow_nan=False,separators=(",",":"))+"\n")
+    with (root/"runs.csv").open("w",newline="") as out:
+        w=csv.DictWriter(out,fieldnames=list(rows[0]) if rows else ["method"]);w.writeheader();w.writerows(rows)
+    return len(rows)
 
 
 def build(data,test):
@@ -674,9 +694,15 @@ def build(data,test):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("tests",nargs="*")
+    parser.add_argument("--data-only",action="store_true",help="write data.json and runs.csv only (no figures, manifest unchanged)")
     args=parser.parse_args();apply_movie_style(11);data=Data()
     from build_test_pages import TITLES as TESTS
     todo=args.tests or list(TESTS)
+    if args.data_only:
+        for test in todo:
+            if test not in TESTS:parser.error(f"Unknown test {test}")
+            print(f"{test}: {build_data(data,test)} records (data only)",flush=True);data.load_array.cache_clear()
+        return
     target=SITE/"test_analysis.json";manifest=json.loads(target.read_text()) if target.is_file() else dict(tests={})
     for test in todo:
         if test not in TESTS:parser.error(f"Unknown test {test}")

@@ -8,6 +8,7 @@ here=Path(__file__).resolve().parent
 base=here.parent/'mhd-ale-validation'
 sys.path.insert(0,str(base))
 import validation as v
+from thermal_spec import verify_spec
 
 
 def check(root,n,mode):
@@ -16,7 +17,8 @@ def check(root,n,mode):
     a,b=[v.load(d/'environment.toml') for d in (prior,data)]
     assert b['executable_sha256']==(root/'built.sha256').read_text().split()[0]
     assert b['actual_N']==n and b['actual_seed']==42 and b['launcher']=='srun -n 8'
-    assert a['spec_sha256']==b['spec_sha256'] and a['settings']['options']==b['settings']['options']
+    verify_spec(prior,a,data,b,'rotor')
+    assert a['settings']['options']==b['settings']['options']
     d=data/'mhdale_ale_l2_r1'
     assert ' '+b['settings']['options']+' ' in (d/'command.txt').read_text()
     assert (d/'state_000.bin').read_bytes()==(prior/d.name/'state_000.bin').read_bytes()

@@ -33,6 +33,8 @@ def series(report):
         else:np.testing.assert_allclose(val,float(report[k]),rtol=1e-8,atol=1e-14)
     d=data/'mhdale_ale_l2_r1'
     m=v.load(d/'run.toml')
+    stride=2 if n==256 else 1
+    assert [i for i,f in enumerate(m['frames']) if 'file' in f]==list(range(0,11,stride))
     with (d/'output/magnetic_audit.csv').open() as f:
         field=np.array([[r[k] for k in ('mean_Bx','mean_By','mean_Bz')] for r in csv.DictReader(f)],float)
     assert np.linalg.norm(field-field[0],axis=1).max()<1e-10
@@ -44,6 +46,7 @@ def series(report):
         return np.sqrt(((z-means[planes])**2).mean())
     for idx,(r,b) in enumerate(zip(m['frames'],meta['frames'],strict=True)):
         assert abs(r['time']-b['time'])<1e-10
+        if idx%stride:continue
         if key=='control':assert (d/r['file']).read_bytes()==(prior/d.name/r['file']).read_bytes()
         a=v.state(d/r['file'],n)
         k=max(n,128)
@@ -70,8 +73,10 @@ if __name__=='__main__':
     for r in reports:
         history=list(series(r))
         rows.extend(history)
+        common=history[1:] if len(history)==6 else history[2::2]
+        assert len(common)==5
         print(r['N'],r['test'],r['case'],r['passes'],r['remaps'],
-              *(round(np.mean([x[k] for x in history[1:]]),7) for k in
+              *(round(np.mean([x[k] for x in common]),7) for k in
                 ('density_L1','magnetic_L1','velocity_L1','mean_Bn','scatter_rho')),
               round(history[-1]['peak_Bn'],6),round(float(r['drift_pct']),5))
     with (root/'docs/mhdale-shock-history.csv').open('w') as f:

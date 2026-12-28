@@ -1,7 +1,7 @@
 """Split wave error power into the fundamental, its harmonics and transverse noise."""
 import csv
 import numpy as np
-from ale_waves import root, v, pilot, period, write
+from ale_waves import root, v, pilot, period, write, block
 
 def fractions(err):
     n=err.shape[0]
@@ -17,7 +17,7 @@ def main():
     rows=[]
     for test in period:
         for n in (64,128):
-            base=root/'newcodes_results/mhd-ale-waves'/f'{test}-{n}'
+            base=block(test,n)
             if not (base/'wave.csv').is_file():continue
             prior=root/'newcodes_results/mhd-results-moretests'/v.folder(test,n)
             with (base/'wave.csv').open() as f:

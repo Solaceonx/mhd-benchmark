@@ -144,6 +144,8 @@ def curves(sw, test, kind):
     for g in d["diagnostics"]:
         r = runs.get((g["method"], g["N"]))
         if g.get("seed", 42) != 42 or not g.get("errors") or not r or r["status"] != "complete" or not r.get("finite_complete"):continue
+        from planar_start import excluded
+        if excluded(test,g["method"]):continue
         # Cached diagnostics can predate the native remap audit.
         if g["method"] == "mhdale_ale":
             from ale_paper_audit import eligible

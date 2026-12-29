@@ -37,8 +37,8 @@ JOBS = (("Smooth waves", ("entropy", "alfven", "alfven_oblique", "fast_wave", "s
         ("Vortices and instabilities", ("orszag_tang", "rotor", "kh_uniform")),
         ("Reconnection", ("current_sheet", "gem")))
 # Codes in the order of the rows: (family in paper_common.STYLE, name, where it runs, precision)
-CODES = (("glm", "Abel et al., GLM kernels", "GPU", "Float32 state; the f16 kernels compute in Float16"), ("ct", "Abel et al., CT prototype (fixed)", "GPU", "Float32"),
-         ("athenak", "AthenaK", "GPU", "fp64"), ("athenapk", "AthenaPK", "GPU", "fp64"), ("cholla", "Cholla", "GPU", "fp64"),
+CODES = (("glm", "Abel et al., GLM kernels", "GPU", "fp32 state and arithmetic, optional fp16 tile storage"), ("ct", "Abel et al., CT prototype", "GPU", "Float32"),
+         ("athenak", "AthenaK", "GPU", "fp64 and fp32"), ("athenapk", "AthenaPK", "GPU", "fp64 and fp32"), ("cholla", "Cholla", "GPU", "fp64"),
          ("pluto", "gPLUTO", "GPU", "fp64"), ("ramses2", "RAMSES II", "GPU", "fp64 and fp32"), ("castro", "Castro", "GPU", "fp64"), ("nyx", "Nyx (hydrodynamics)", "GPU", "fp64"), ("athenapp", "Athena++", "CPU", "fp64"), ("ramses", "RAMSES", "CPU", "fp64"),
          ("enzo", "Enzo", "CPU", "fp64"), ("arepo", "AREPO", "CPU", "fp64"), ("gizmo", "GIZMO", "CPU", "fp64"),
          ("mhdale", "MHD-ALE + our fixes", "CPU", "fp64"),
@@ -56,14 +56,14 @@ TARGETS = ("0.25", "1", "4")
 CODE_GUIDE = {
     "glm": ("Use Float32 LLF when raw GPU throughput matters, or Float32 HLLD when you need sharper shocks and vortices.",
             "The half-precision flux paths can lose accuracy or overflow. Cleaning spread field into the initially field-free layer in our test.", "kh_localized"),
-    "ct": ("Use the fixed prototype to compare CT and GLM inside the same Julia code.",
-           "The original prototype was first order on waves. The fixed variant still needed more time on field transport and stopped in Mach 9 decay.", "alfven"),
+    "ct": ("Use the CT prototype to compare CT and GLM inside the same Julia code.",
+           "It reached second order on waves. Field transport was costly, and the Mach 9 run stopped.", "alfven"),
     "athenak": ("Use PPM/HLLD for accurate GPU CT on shocks and vortices. With flux correction it retained the most small-scale magnetic activity in Mach 9 decay.",
                 "The uncorrected Mach 9 setup stalled. AthenaPK reached the smooth-wave targets sooner.", "decay_supersonic"),
     "athenapk": ("Use PPM/HLLD for smooth waves. With flux correction it retained the most small-scale kinetic activity in Mach 9 decay.",
                  "The uncorrected Mach 9 setup produced invalid output. This is a GLM setup, so check magnetic divergence for your problem.", "alfven"),
     "cholla": ("Use PPMC for shock-dominated jobs like the unmagnetized blast or rotated Brio–Wu. It led both at the standard target.",
-               "For the strong-field blasts, use PLMC. PPMC stopped at the code’s magnetic-divergence check.", "blast_2d_b50"),
+               "PPMC stopped at the magnetic-divergence check on strong-field blasts. PLMC finished, but the saved B = 50 states include negative reconstructed pressures.", "blast_2d_b50"),
     "pluto": ("Use parabolic GLM/HLLD for GPU field transport, or the CT build if your comparison requires face-centered fields.",
                "The high-order GLM and CT setups both stopped in Mach 9 decay. The linear setups finished.", "field_loop_3d"),
     "ramses2": ("Use fp32 HLLD for field transport and fp32 UCT-HLLD for shocks, vortices and reconnection at the tested target.",
@@ -81,7 +81,7 @@ CODE_GUIDE = {
     "arepo": ("Use moving mesh when field advection through the grid is the concern. It nearly matched the best modeled time on the 2D field loop.",
               "Some static-mesh runs exhausted the timestep hierarchy. The benchmark gives no general moving-mesh MHD speed advantage.", "field_loop_novz"),
     "gizmo": ("Use MFM when the meshless discretization is part of the experiment. The rerun finished almost all of its planar configurations.",
-              "It needed much more time on this suite. The benchmark driver stopped the 512² B = 100 blast at its step cap.", "blast_2d_b100"),
+              "The stock 2D build resets the initial vertical velocity. We exclude both Alfvén waves, the uniform test and the loop with vertical motion from accuracy and cost. The 512² B = 100 blast hit the driver step cap.", "blast_2d_b100"),
     "mhdale": ("Consider it for magnetic advection and smooth shear. In the separate 256² uniform KH comparison, disabling artificial viscosity reduced mean magnetic error from 32.25% to 2.71% against AthenaK.",
                "The main ranking retains the fixed suite settings. We exclude runs with nonpositive internal energy from accuracy and cost. Disabling viscosity on smooth shear does not establish shock robustness.", "field_loop_novz"),
     "phantom": ("Use it when an SPH comparison is needed. It completed the rotor on finer grids and supplied a particle-method check on GEM.",
@@ -130,10 +130,10 @@ def full_name(m):
 
 
 def precision(m):
-    """The arithmetic of a set-up (CODES gives it per code): Abel et al.'s f16 kernels compute in Float16."""
+    """The arithmetic of a set-up (CODES gives it per code): The Julia half-precision path uses fp16 tile storage."""
     if "f32" in m.split("_")[0]:return "Float32"          # RAMSES II in single precision
     if pc.STYLE[m][0] not in ("glm", "ct"):return "fp64"
-    return "Float16" if m.endswith("16") else "Float32"
+    return "fp32, fp16 tiles" if m.endswith("16") else "Float32"
 
 
 def speed(rows, tests, m):
@@ -211,6 +211,8 @@ def fixed_grid_errors(test, field):
     errors = {}
     for run in data["diagnostics"]:
         method, n = run["method"], run["N"]
+        from planar_start import excluded
+        if excluded(test,method):continue
         if run.get("seed", 42) != 42 or (method, n) not in complete:
             continue
         for row in run.get("errors", []):
@@ -304,12 +306,13 @@ def code_guide():
 <p>These tradeoffs apply to the tested setups. Choose a code name to open its full benchmark profile.</p>
 <div class="table-scroll"><table><thead><tr><th scope="col">Code and evidence</th><th scope="col">When to pick it</th>
 <th scope="col">Tradeoff</th></tr></thead><tbody>{"".join(entries)}</tbody></table></div>
-<h3 id="retry-checks">Earlier retry snapshot</h3>
-<p>Checked November 30 at 3:15 p.m. Pacific. Athena++ was the only code with a verified retry outcome.</p>
+<h3 id="retry-checks">Configuration checks</h3>
+<p>We compared settings on shared tests. Error ratios use the same grid. Cost ratios use only targets both setups reached by interpolation.</p>
 <ul>
-<li><strong>Athena++.</strong> At 64³ in Mach 9 decay, PLM/HLLD/RK3 saved all 11 finite frames through <var>t</var> = 0.20, with peak relative total-energy drift of 4.70 × 10⁻⁶. PPM/HLLD/RK3 first went nonfinite at <var>t</var> = 0.04. A continuous native run also went nonfinite. The control changed only reconstruction. Our driver had counted the invalid run as complete.</li>
-<li><strong>RAMSES and the rest of the CPU group.</strong> The 64³ RAMSES HLL retry was running. Its native log recorded <var>t</var> = 0.04 of 0.20. The HLLD control, AREPO, Phantom and the two 256³ Enzo settings follow in the same job.</li>
-<li><strong>Queued.</strong> The GPU checks cover both Abel et al. kernels, AthenaK, AthenaPK, Cholla, gPLUTO, RAMSES II and Castro. The GIZMO blast is queued with a higher driver step cap. A later 32-rank MHD-ALE current-sheet retry reached the 48-hour limit again.</li>
+<li>In AthenaPK, enabling flux correction for fp64 PPM/HLLD increased the completion count from 125 to 145 of 145. The median cost ratio was 0.98 on 14 pairs.</li>
+<li>The GIZMO blast at 512² finished after we tripled the driver step cap. Total energy drift was 1.3%. The original stop alone cannot establish a solver failure.</li>
+<li>At Mach 9, Athena++ PLM/HLLD passed the 64³ retry while PPM/HLLD produced nonfinite fields. The high-order gPLUTO runs stopped with both CT and GLM. Linear CT finished.</li>
+<li><a href="media/main-figures/configuration-pairs.csv">Matched configuration changes</a> · <a href="media/main-figures/configuration-health.csv">Output checks</a> · <a href="media/main-figures/planar-start.csv">Initial velocity checks</a></li>
 </ul>
 </section>'''
 
@@ -504,9 +507,10 @@ steps are of different length, and each cell buys a different accuracy. {contras
 <p class="speed-group">GPU codes, one H100</p>{bars(False)}
 <p class="speed-group">CPU codes, 128 cores</p>{bars(True)}</article>
 <article class="card"><h3>How this is measured</h3><ul class="checks plain">
-<li>Every code starts from the suite's own initial state and writes the same outputs; the error is against the exact solution or a 4096² reference run.</li>
+<li>The suite prescribes the initial state and output times. GIZMO’s 2D startup resets vertical velocity, so four affected tests count only toward completion.</li>
 <li>The benchmark compares the available tested settings for each code. Where possible, these include a matched second-order setup and a higher-order setup.</li>
-<li>Precision: Abel et al.'s kernels keep their state in Float32 (the f16 kernels compute in Float16); RAMSES II runs each set-up in both fp64 and Float32 (fp32 rows); every other code runs in fp64. GPU: one NVIDIA H100; set-ups on two GPUs are counted per GPU.</li>
+<li>Precision: The Julia kernels compute in fp32. The f16 path stores intermediate states and fluxes in half precision. AthenaK, AthenaPK and RAMSES II include fp32 and fp64 builds. RAMSES II keeps time and step size in fp64. GPU: one NVIDIA H100; set-ups on two GPUs are counted per GPU.</li>
+<li>Single-precision RAMSES II UCT-HLLD leads on median cost. CT-HLLD leads when we omit the B = 50 blast or require positive pressure at every saved output. That pressure check removes the blast because its target run also fails it. See the <a href="media/main-figures/configuration-sensitivity.csv">sensitivity results</a>.</li>
 <li>A stopped or nonfinite run cannot reach the target at that grid. For MHD-ALE we also excluded 28 completed runs with nonpositive specific internal energy. Its fixed preset reached seven targets on ten eligible curves, below the paper’s 75% threshold for an overall rank. See the <a href="media/main-figures/mhdale-paper-audit.csv">run audit</a> and <a href="main-figures.html#figure-10">smooth-shear comparison</a>.</li>
 <li>Seed 42, the end time of each test. Data: <a href="media/analysis/work_precision.json">work_precision.json</a>{f"; the five newest codes as fetched {e(fetched)}" if fetched else ""}.</li></ul></article>'''
 

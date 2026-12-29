@@ -119,6 +119,8 @@ def solve_seconds(sw, test, method, n, seed=42):
 
 def final_error(sw, test, method, n, key):
     """The error a finished run recorded against the exact solution at its last output; None otherwise."""
+    from planar_start import excluded
+    if excluded(test,method):return None
     m = sw.meta(test, method, n)
     if not m or m.get("status") != "complete" or not m.get("frames") or sw.state_of(test, method, n) == "stopped":return None
     e = m["frames"][-1].get("errors", {}).get(key)
@@ -527,6 +529,8 @@ def endpoint_errors(test, n, kind):
     finished = {(r["method"], r["N"]) for r in d.get("runs", []) if r.get("seed", 42) == 42 and r.get("status") == "complete"}
     for e in d.get("diagnostics", []):
         if e.get("N") != n or e.get("seed", 42) != 42 or (e["method"], n) not in finished:continue
+        from planar_start import excluded
+        if excluded(test,e["method"]):continue
         if e["method"] == "mhdale_ale":
             from ale_paper_audit import eligible
             if not eligible("baseline", test, n):continue

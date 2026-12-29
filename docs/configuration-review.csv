@@ -1,0 +1,39 @@
+method,curves,hits,median_cost_over_fastest,smooth_median_order,worst256_test,worst256_over_target,finest_error_rises_over_10pct,unreached,no_curve
+glm,17,17,19.685670465663307,1.9938583906828289,toth,1.315616623619183,field_loop_3d slow_wave,,
+glm_fix_hll16,17,17,18.004645058345684,2.0561303314383967,toth,1.087176756069061,,,
+glm_fix_hlld,17,16,5.409481144895571,1.9330521774267222,blast_2d_b0,0.8762040537801584,field_loop_novz gem field_loop_3d slow_wave,current_sheet,
+ct_fix,17,17,68.33703653633091,1.9916329976222742,toth,1.0785953085324527,slow_wave,,
+athenak_matched,17,17,26.7995812679986,2.0577548587675496,toth,1.0,,,
+athenak_best,17,15,4.575768074429219,2.0540452919303416,slow_wave,3.0668349111586677,fast_wave,current_sheet slow_wave,
+athenakf32_matched,17,16,21.260299431992472,2.128655158601936,slow_wave,1.0321144792513295,,slow_wave,
+athenakf32_best,17,14,4.430878939585471,0.8469864967429392,current_sheet,2.8837426743041092,entropy kh_uniform fast_wave,current_sheet fast_wave slow_wave,
+athenapk_matched,17,17,53.12270382281421,2.1502617364437175,rotor,1.0183164973352163,,,
+athenapk_best,17,16,5.072468417123993,2.867011810640069,current_sheet,1.2888023936737119,current_sheet,current_sheet,
+athenapk_best_fofc,17,16,5.163986259231695,2.867011810640069,current_sheet,1.2888023936737119,current_sheet,current_sheet,
+athenapkf32_matched,17,17,26.879929250631722,2.112659892046306,rotor,1.018316859581803,,,
+athenapkf32_best,17,16,2.9454906912518366,-0.9496756719299368,current_sheet,1.2924275094344884,entropy alfven_oblique kh_uniform fast_wave slow_wave,current_sheet,
+cholla_plmc,17,16,12.072235953831042,2.065973145388599,current_sheet,2.5907537148254387,,current_sheet,
+cholla_ppmc,16,15,5.581449218204103,1.9988412843996608,current_sheet,3.033072537810142,current_sheet,current_sheet,blast_2d_b50
+pluto_ct_matched,17,17,107.99686370961174,2.041552059044247,toth,1.1093163852487247,,,
+pluto_ct_best,17,16,24.967705383077252,2.088229115691695,current_sheet,2.430753735008197,,current_sheet,
+pluto_glm_best,17,16,18.29589231869334,2.07298679489996,current_sheet,1.3419671136357922,,current_sheet,
+ramses2_matched,17,17,22.53875899493783,2.122441553757557,toth,1.082491008191215,,,
+ramses2_best,17,16,3.9387483800995886,2.0827745826683866,current_sheet,2.414982345895298,,current_sheet,
+ramses2_uct,17,16,2.59371877909069,2.0495758919538822,current_sheet,2.410661064709069,,current_sheet,
+ramses2f32_matched,17,17,7.421544512840332,1.9828494485986181,toth,1.0824925591039414,slow_wave,,
+ramses2f32_best,17,16,1.4341736732410266,2.0456523310498094,current_sheet,2.4153398817995395,current_sheet,current_sheet,
+ramses2f32_uct,17,16,1.3851948036188806,2.0308319604381704,current_sheet,2.408406657380482,,current_sheet,
+nyx_plm,3,2,96.94476801377054,2.023630531325729,kh_uniform,1.6493410385125808,,kh_uniform,alfven alfven_oblique field_loop_novz brio_wu brio_wu_rotated orszag_tang rotor blast_2d_b50 current_sheet gem field_loop_3d fast_wave slow_wave toth
+nyx_ppm,3,2,48.667604385736254,2.0993596271117143,kh_uniform,1.670911696789272,,kh_uniform,alfven alfven_oblique field_loop_novz brio_wu brio_wu_rotated orszag_tang rotor blast_2d_b50 current_sheet gem field_loop_3d fast_wave slow_wave toth
+castro_plm,16,10,37.97071334041178,0.9900012231812652,alfven,10.453198196854652,current_sheet gem,alfven alfven_oblique field_loop_novz current_sheet field_loop_3d fast_wave,blast_2d_b50
+castro_ppm,16,9,39.92560119121115,0.9900155163810654,alfven,10.453411107804609,,alfven alfven_oblique field_loop_novz current_sheet field_loop_3d fast_wave slow_wave,blast_2d_b50
+athenapp_matched,17,17,83.5192056726964,2.1501227038344655,current_sheet,1.0016628500530176,,,
+athenapp_best,17,15,25.326095552730823,2.867011810640069,current_sheet,3.2198724689441414,alfven_oblique fast_wave,current_sheet slow_wave,
+ramses_matched,17,17,387.53194370644314,2.2727917884117477,toth,1.0815560793778376,,,
+ramses_best,17,16,78.44407435712188,2.1667221922591726,current_sheet,2.4164384209189524,,current_sheet,
+enzo_dedner,17,15,294.9021625122544,2.0423228604189916,toth,1.189329819411662,field_loop_novz,field_loop_novz field_loop_3d,
+enzo_ct,17,10,93.7532015836961,1.0023407904278334,alfven,5.875369575334994,field_loop_novz field_loop_3d slow_wave,alfven alfven_oblique field_loop_novz current_sheet field_loop_3d fast_wave slow_wave,
+arepo_moving,16,14,3120.388055171974,2.0115114307336714,current_sheet,3.3243766688486422,,current_sheet gem,field_loop_3d
+arepo_static,16,14,2448.477596556617,2.013671078892805,blast_2d_b50,0.8588563826542229,field_loop_novz current_sheet,field_loop_novz orszag_tang,field_loop_3d
+gizmo_mfm,14,9,2377.9581700400427,0.9709406477642972,slow_wave,19.587470397099935,,field_loop_novz kh_uniform current_sheet fast_wave slow_wave,alfven alfven_oblique field_loop_3d
+phantom_sph,15,4,3134.58743629255,-0.27985773294996935,fast_wave,114.37988712905397,entropy alfven kh_uniform current_sheet fast_wave,entropy alfven alfven_oblique brio_wu_rotated orszag_tang rotor kh_uniform current_sheet fast_wave slow_wave toth,field_loop_novz field_loop_3d

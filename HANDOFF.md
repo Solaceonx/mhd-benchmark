@@ -1,5 +1,13 @@
 # Handoff
 
+## Configuration review and figure styles, 2026-12-29
+
+[Review](docs/configuration-review.md) covers all 38 non-ALE setups, 2,992 accuracy points and [29 matched pilot pairs](docs/configuration-pilots.csv). All five batches with results are accounted for. Job 57382112 stopped in the checker on the static AREPO loop at 64² and CFL 0.45. Its saved diagnostics confirm a pressure flag and magnetic energy growth by 418,000×. The remaining cases ran in 57384483 and 57384484, with Phantom in 57382075 and the final 256² vortex pairs in 57388823. See [reproduction notes](sherlock_config_review/README.md). No follow-up submission is needed. Sherlock work is subject to /etc/agents/AGENTS.md.
+
+GIZMO’s planar startup loses the vertical velocity required on four tests. Count those 20 completions only. The experimental build reduces the mean magnetic error on aligned and oblique Alfvén waves by 95× and 83× at 256². Keep this separate from the ranked stock build. Retain 20 neighbors, Phantom’s original tolerance and AREPO’s standard Courant factor for aggregate comparisons. Report the 26% time saving at 0.45 on moving-mesh Orszag–Tang with its error penalty. GIZMO reaches 9 of 14 eligible targets. Removing the B = 50 blast or screening for positive saved states swaps the leading two RAMSES II setups. The common and self-reference rankings use corrected coverage.
+
+The paper and supplement retain 14 and 9 figures. The ALE and three scale diagnostics share manuscript_figures.style and fit_text. The unnumbered GIZMO histories are linked beside the setup audit. Keep the private manuscript and source archive local. Use scripts/check_figure_fonts.py after rebuilding the site.
+
 ## MHD-ALE publication update, 2026-12-28
 
 All 53 Sherlock validation tasks finished. With the reused 128² boosted KH control, [36 of 54 cases passed](docs/mhdale-validation-progress.csv). All nine rotor and nine magnetized blast cases failed physical checks. Job 57108401 matched the local measurements on 51 rows. Its three missing scores came from a wrong path for the reused control. We corrected the lookup and recovered all three from saved data. The [45 paired outputs](docs/mhdale-boost-validation.csv) show why integrated magnetic energy alone is insufficient. The 256² twenty-step pair agreed within 1.5% in energy but differed by 63.9% in the field at t = 3. Keep these trials separate from the main scorecard.

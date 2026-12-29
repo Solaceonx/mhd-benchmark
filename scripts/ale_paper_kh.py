@@ -7,6 +7,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.ticker import PercentFormatter
+import manuscript_figures as mf
 
 ROOT=Path(__file__).resolve().parents[1]
 DOC=ROOT/'docs'
@@ -67,7 +68,8 @@ def main():
         w=csv.DictWriter(f,fieldnames=list(rows[0]),lineterminator='\n')
         w.writeheader()
         w.writerows(rows)
-    plt.rcParams.update({'font.size':8,'pdf.fonttype':42,'axes.spines.top':False,'axes.spines.right':False})
+    mf.style()
+    plt.rcParams.update({'axes.spines.top':False,'axes.spines.right':False})
     fig,(a,b)=plt.subplots(1,2,figsize=(7.05,2.68),layout='constrained')
     for model,c in colors.items():
         series=full[256,'athenak',model]
@@ -93,6 +95,7 @@ def main():
     b.set_title('(b)  Five matched times',loc='left',fontsize=9)
     b.legend(frameon=False,loc='upper right',title='Reference',title_fontsize=8)
     for ax in (a,b):ax.grid(alpha=.16)
+    mf.fit_text(fig, mf.FULL)
     fig.savefig(ROOT/'paper_figures/ale_kh.pdf')
     fig.savefig(DOC/'mhdale-kh-publication.png',dpi=220)
     plt.close(fig)

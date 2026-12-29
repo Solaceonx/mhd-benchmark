@@ -202,6 +202,9 @@ class Data:
                     meta=dict(meta,status="complete",note=meta.get("error","").split("\n")[0])
                 if row and row["state"]=="stopped" and meta.get("status")=="complete":   # ran to the end, not a result (sweep_data.blew_up)
                     meta=dict(meta,status="not a result",error=row["note"],result_until=row["reached"])
+                from planar_start import excluded
+                if excluded(test,method) and meta.get("status")=="complete":
+                    meta=dict(meta,status="not a result",error="Stock GIZMO 2D startup resets the required z velocity")
                 self.runs[key]=Run(test,method,n,seed,path.parent,meta,self.sw.diag(*key) or {},planned)
         # Add-on MHD-ALE uses the same files but is outside the original sweep plan.
         roots=[self.sw.results]+[Path(p) for p in os.environ.get("MHD_ANALYSIS_EXTRA_RESULTS","").split(os.pathsep) if p]

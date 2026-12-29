@@ -443,13 +443,13 @@ def main():
     found = items();figs = [x for x in found if x[0] == "figure"];tabs = [x for x in found if x[0] == "table"]
     stems = [f[2] for f in figs] + [x[1] for x in EXTRAS]
     stems.extend(f"accuracy_reference_{n}" for n in REFERENCE_GRIDS if f"accuracy_reference_{n}" not in stems)
-    stems.extend(["cost_common", "cost_own512", "cost_families"])
+    stems.extend(["cost_common", "cost_own512", "cost_families", "configuration_wave"])
     for stem in stems:
         pdf = ROOT/"paper_figures"/f"{stem}.pdf"
         shutil.copyfile(pdf, MEDIA/f"{stem}.pdf")
         # a fixed width in pixels, so the column-width figures are as sharp as the full-width ones (150 dpi gave them ~500 px)
         subprocess.run(["pdftoppm", "-scale-to-x", "2400", "-scale-to-y", "-1", "-png", "-singlefile", str(pdf), str(MEDIA/stem)], check=True)
-    for name in ("mhdale-kh-publication", "mhdale-kh-pairs", "mhdale-kh-remap-cost-128", "mhdale-paper-audit", "mhdale-boost-repeat"):
+    for name in ("configuration-wave", "configuration-pilots", "configuration-sensitivity", "configuration-pairs", "configuration-health", "configuration-review", "planar-start", "mhdale-kh-publication", "mhdale-kh-pairs", "mhdale-kh-remap-cost-128", "mhdale-paper-audit", "mhdale-boost-repeat"):
         shutil.copyfile(ROOT/"docs"/(name+".csv"), MEDIA/(name+".csv"))
     ns = sum(str(f[1]).startswith("S") for f in figs)
     nt = sum(str(t[1]).startswith("S") for t in tabs)
@@ -473,6 +473,22 @@ def main():
             body += cost_card(x[1], x[3], x[2])
         else:
             body += card(x[1], x[2], x[3]) if x[0] == "figure" else table_card(x[1], x[2])
+        if x[0] == "table" and str(x[1]) == "2":
+            body += ('<aside class="card"><div class="ref-body"><b>Coverage and robustness.</b> '
+                     'GIZMO’s 2D startup drops the prescribed vertical velocity on four tests. They count toward completion only. '
+                     'Excluding the B = 50 blast swaps the two leading single-precision RAMSES II setups. '
+                     'Requiring positive pressure at all saved times gives the same leading pair because the target-setting blast also fails that check.<br>'
+                     '<a href="media/main-figures/configuration-review.csv">Setup audit</a> · '
+                     '<a href="media/main-figures/configuration-sensitivity.csv">Ranking sensitivity</a> · '
+                     '<a href="media/main-figures/configuration-pairs.csv">Matched changes</a> · '
+                     '<a href="media/main-figures/configuration-health.csv">State checks</a> · '
+                     '<a href="media/main-figures/planar-start.csv">Initial states</a> · '
+                     '<a href="media/main-figures/configuration-pilots.csv">Pilot results</a><br>'
+                     'On both Alfvén waves the stock field returns close to the exact solution after one period, '
+                     'hiding much larger errors during propagation. An experimental build retains the vertical velocity. '
+                     'These controls are separate from the rankings. '
+                     '<a href="media/main-figures/configuration_wave.pdf">Wave histories (PDF)</a> · '
+                     '<a href="media/main-figures/configuration-wave.csv">Data</a></div></aside>')
         if x[0] == "figure" and x[2] == "ale_kh":
             body += ('<aside class="card"><div class="ref-body"><b>How to read the comparison.</b> '
                      'The 30-output mean against AthenaK fell from 32.25% to 2.71% with viscosity off. '
